@@ -62,241 +62,650 @@ const INDEX_HTML = `<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>IS-373 Group Content System v${RELEASE_VERSION} — Checked Release</title>
+  <title>Verified Knowledge Hub — Human-Reviewed Answers</title>
   <style>
     :root {
-      --bg: #0f172a;
-      --panel: #1e293b;
-      --border: #334155;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --accent: #38bdf8;
-      --ok: #22c55e;
-      --warn: #f59e0b;
-      --danger: #ef4444;
+      --bg: #f4f6fb;
+      --surface: #ffffff;
+      --surface-soft: #f8fafc;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --text-secondary: #475569;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --ok: #059669;
+      --ok-soft: #ecfdf5;
+      --warn: #d97706;
+      --warn-soft: #fffbeb;
+      --danger: #dc2626;
+      --danger-soft: #fef2f2;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 4px 16px rgba(15, 23, 42, 0.06);
+      --radius: 14px;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      font-family: system-ui, -apple-system, sans-serif;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.5;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
     }
-    header {
-      padding: 1rem 1.25rem;
+    a { color: var(--primary); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* Top Navigation */
+    .topbar {
+      background: var(--surface);
       border-bottom: 1px solid var(--border);
-      background: #0b1120;
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 0.75rem;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      box-shadow: var(--shadow-sm);
     }
-    header h1 { margin: 0; font-size: 1.12rem; }
-    .badge {
-      display: inline-block;
-      padding: 0.2rem 0.55rem;
-      border-radius: 999px;
-      font-size: 0.78rem;
-      font-weight: 600;
-      background: #1d4ed8;
-      color: #fff;
-    }
-    .badge.approved { background: #15803d; }
-    .badge.pending { background: #b45309; }
-    .badge.flagged { background: #b91c1c; }
-    .auth-strip {
-      background: #172554;
-      border-bottom: 1px solid var(--border);
-      padding: 0.6rem 1.25rem;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.75rem;
-      align-items: center;
-      font-size: 0.85rem;
-    }
-    .auth-strip input {
-      width: auto;
-      min-width: 170px;
-      margin: 0;
-      padding: 0.35rem 0.6rem;
-    }
-    main {
-      max-width: 1280px;
+    .topbar-inner {
+      max-width: 1240px;
       margin: 0 auto;
-      padding: 1rem;
+      padding: 0.85rem 1.25rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.9rem;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    .brand-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      background: linear-gradient(135deg, #2563eb, #4f46e5);
+      color: #fff;
       display: grid;
-      grid-template-columns: 1.15fr 0.85fr;
-      gap: 1rem;
+      place-items: center;
+      font-weight: 800;
+      font-size: 1.1rem;
+      box-shadow: 0 4px 10px rgba(37, 99, 235, 0.25);
+      flex-shrink: 0;
     }
-    @media (max-width: 768px) {
-      main { grid-template-columns: 1fr; padding: 0.75rem; }
+    .brand h1 {
+      margin: 0;
+      font-size: 1.12rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
     }
-    .card {
-      background: var(--panel);
+    .brand p {
+      margin: 0;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    .nav-tabs {
+      display: inline-flex;
+      background: var(--surface-soft);
       border: 1px solid var(--border);
-      border-radius: 0.6rem;
-      padding: 1rem;
-      margin-bottom: 1rem;
+      padding: 0.25rem;
+      border-radius: 12px;
+      gap: 0.25rem;
     }
-    .card h2 { margin-top: 0; font-size: 1rem; }
-    label { display: block; font-size: 0.84rem; color: var(--muted); margin-bottom: 0.3rem; }
-    input, select, textarea, button {
-      font: inherit;
-      border-radius: 0.4rem;
+    .nav-tab {
+      min-height: 38px;
+      padding: 0.4rem 0.9rem;
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-weight: 600;
+      font-size: 0.88rem;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .nav-tab:hover { color: var(--text); background: rgba(255,255,255,0.7); }
+    .nav-tab.active {
+      background: var(--surface);
+      color: var(--primary);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .auth-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+    .role-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.35rem 0.75rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+    }
+    .role-pill.editor {
+      background: var(--ok-soft);
+      border-color: #a7f3d0;
+      color: var(--ok);
+    }
+    .role-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+    .role-pill.editor .role-dot { background: var(--ok); }
+
+    /* Collapsible Editor Bar */
+    .editor-drawer {
+      background: #f1f5f9;
+      border-top: 1px solid var(--border);
+      padding: 0.85rem 1.25rem;
+      display: none;
+    }
+    .editor-drawer.open { display: block; }
+    .editor-drawer-inner {
+      max-width: 1240px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem;
+      font-size: 0.88rem;
+    }
+    .editor-drawer input {
+      width: auto;
+      min-width: 200px;
+      margin: 0;
+      padding: 0.45rem 0.7rem;
+      background: var(--surface);
+    }
+
+    /* Main Layout */
+    .container {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 1.5rem 1.25rem 2.5rem;
+    }
+    .workspace-grid {
+      display: grid;
+      grid-template-columns: 1.18fr 0.82fr;
+      gap: 1.25rem;
+      align-items: start;
+    }
+    .workspace-grid.single-col {
+      grid-template-columns: 1fr;
+      max-width: 780px;
+      margin: 0 auto;
+    }
+    @media (max-width: 900px) {
+      .workspace-grid { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.35rem;
+      box-shadow: var(--shadow-md);
+      margin-bottom: 1.25rem;
+    }
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 0.75rem;
+      margin-bottom: 0.9rem;
+    }
+    .card h2 {
+      margin: 0;
+      font-size: 1.12rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .card-sub {
+      margin: 0.25rem 0 0;
+      font-size: 0.88rem;
+      color: var(--text-secondary);
+    }
+
+    /* Form Controls */
+    label {
+      display: block;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-bottom: 0.35rem;
     }
     input, select, textarea {
       width: 100%;
-      padding: 0.55rem 0.7rem;
-      border: 1px solid var(--border);
-      background: #0f172a;
+      font: inherit;
+      font-size: 0.95rem;
+      padding: 0.65rem 0.85rem;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      background: var(--surface);
       color: var(--text);
-      margin-bottom: 0.65rem;
+      margin-bottom: 0.85rem;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
     }
     button {
+      font: inherit;
+      font-size: 0.9rem;
+      font-weight: 600;
       min-height: 44px;
-      padding: 0.5rem 0.9rem;
+      padding: 0.55rem 1.1rem;
+      border-radius: 10px;
       border: 1px solid transparent;
-      background: var(--accent);
-      color: #0f172a;
-      font-weight: 700;
+      background: var(--primary);
+      color: #fff;
       cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.4rem;
+      transition: background 0.15s ease, transform 0.05s ease;
     }
+    button:hover { background: var(--primary-hover); }
+    button:active { transform: translateY(1px); }
     button.secondary {
-      background: transparent;
-      border-color: var(--border);
+      background: var(--surface);
+      border-color: var(--border-strong);
       color: var(--text);
     }
-    button.citation-btn {
-      min-height: 34px;
-      padding: 0.2rem 0.55rem;
+    button.secondary:hover { background: var(--surface-soft); }
+    button.sm {
+      min-height: 36px;
+      padding: 0.35rem 0.75rem;
       font-size: 0.82rem;
-      background: #0284c7;
-      color: #fff;
-      margin: 0.15rem 0.25rem 0.15rem 0;
+      border-radius: 8px;
     }
+    button.chip {
+      min-height: 34px;
+      padding: 0.3rem 0.75rem;
+      font-size: 0.82rem;
+      font-weight: 500;
+      background: var(--primary-soft);
+      color: var(--primary);
+      border: 1px solid #bfdbfe;
+      border-radius: 999px;
+    }
+    button.chip:hover { background: #dbeafe; }
     button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
-      outline: 3px solid #facc15;
+      outline: 3px solid #f59e0b;
       outline-offset: 2px;
     }
-    pre {
-      background: #0b1120;
-      padding: 0.75rem;
-      border-radius: 0.4rem;
-      overflow-x: auto;
-      white-space: pre-wrap;
-      word-break: break-word;
-      font-size: 0.83rem;
-      border: 1px solid var(--border);
+
+    /* Badges & Status */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      letter-spacing: 0.01em;
     }
-    .audit-bar {
+    .badge.approved { background: var(--ok-soft); color: var(--ok); border: 1px solid #a7f3d0; }
+    .badge.pending { background: var(--warn-soft); color: var(--warn); border: 1px solid #fde68a; }
+    .badge.flagged { background: var(--danger-soft); color: var(--danger); border: 1px solid #fecaca; }
+    .badge.match { background: var(--primary-soft); color: var(--primary); border: 1px solid #bfdbfe; }
+
+    /* Quick Try Row */
+    .examples-row {
       display: flex;
       flex-wrap: wrap;
-      gap: 0.6rem;
-      font-size: 0.83rem;
-      color: var(--muted);
+      align-items: center;
+      gap: 0.45rem;
+      margin-bottom: 1rem;
     }
-    .chunk-row {
-      border-top: 1px solid var(--border);
-      padding: 0.6rem 0;
+    .examples-label {
+      font-size: 0.82rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    /* Search Result / Answer Cards */
+    .result-group {
+      margin-top: 1.25rem;
+    }
+    .result-group-title {
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin: 0 0 0.75rem;
       display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .answer-card {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem 1.1rem;
+      margin-bottom: 0.85rem;
+      transition: border-color 0.15s ease;
+    }
+    .answer-card:hover { border-color: #93c5fd; }
+    .answer-top {
+      display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
       gap: 0.5rem;
+      margin-bottom: 0.5rem;
+    }
+    .answer-title {
+      font-weight: 700;
+      font-size: 0.95rem;
+      color: var(--text);
+    }
+    .answer-snippet {
+      margin: 0 0 0.85rem;
+      font-size: 0.94rem;
+      color: var(--text-secondary);
+    }
+    .answer-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.65rem;
+    }
+    .meta-note {
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    /* Alert Boxes */
+    .alert {
+      padding: 0.9rem 1rem;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      margin-top: 0.75rem;
+    }
+    .alert.warn {
+      background: var(--warn-soft);
+      border: 1px solid #fde68a;
+      color: #92400e;
+    }
+    .alert.error {
+      background: var(--danger-soft);
+      border: 1px solid #fecaca;
+      color: #991b1b;
+    }
+    .alert.ok {
+      background: var(--ok-soft);
+      border: 1px solid #a7f3d0;
+      color: #065f46;
+    }
+    .alert.info {
+      background: var(--primary-soft);
+      border: 1px solid #bfdbfe;
+      color: #1e40af;
+    }
+
+    /* Sticky Inspector */
+    .inspector-sticky {
+      position: sticky;
+      top: 84px;
+    }
+    .passage-box {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem;
+      font-size: 0.92rem;
+      color: var(--text);
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 320px;
+      overflow-y: auto;
+      line-height: 1.65;
+    }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.6rem;
+      margin: 0.85rem 0;
+      padding: 0.8rem;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 0.84rem;
+    }
+    .meta-item span {
+      display: block;
+      font-size: 0.75rem;
+      color: var(--muted);
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .meta-item strong { color: var(--text); }
+
+    details.tech-details {
+      margin-top: 0.85rem;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    details.tech-details summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+    details.tech-details code {
+      background: #e2e8f0;
+      padding: 0.1rem 0.35rem;
+      border-radius: 4px;
+      color: var(--text);
+    }
+
+    /* Library List */
+    .chunk-row {
+      border-top: 1px solid var(--border);
+      padding: 0.85rem 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
       flex-wrap: wrap;
     }
-    .alert-warn {
-      padding: 0.75rem;
-      border-radius: 0.4rem;
-      background: rgba(239, 68, 68, 0.15);
-      border: 1px solid var(--danger);
+    .chunk-row:first-child { border-top: none; padding-top: 0; }
+
+    .hidden { display: none !important; }
+
+    footer {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 0 1.25rem 2rem;
+      font-size: 0.82rem;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.5rem;
     }
   </style>
 </head>
 <body>
-  <header>
-    <div>
-      <h1>IS-373 Group Content System — PostgreSQL + pgvector Provenance & Review</h1>
-      <div id="auditSummary" class="audit-bar">Loading release v${RELEASE_VERSION} audit...</div>
-    </div>
-    <span class="badge">Checked Release v${RELEASE_VERSION}</span>
-  </header>
-
-  <div class="auth-strip" role="region" aria-label="Role and Permission Controls">
-    <span><strong>Access Role:</strong> <span id="roleStatus">Public Visitor (Read-Only: Approved Chunks Only)</span></span>
-    <label for="apiKeyInput" style="margin:0; color:#cbd5e1;">X-Editorial-Key:</label>
-    <input id="apiKeyInput" type="password" placeholder="Leave blank for Visitor" />
-    <label for="reviewerHandleInput" style="margin:0; color:#cbd5e1;">Reviewer Handle:</label>
-    <input id="reviewerHandleInput" type="text" value="megan" aria-label="Reviewer GitHub Handle" />
-    <button type="button" class="secondary" style="min-height:36px; padding:0.3rem 0.7rem;" id="applyAuthBtn">Apply Role / Refresh Queue</button>
-  </div>
-
-  <main>
-    <section aria-label="Retrieval and Briefing Synthesis">
-      <div class="card">
-        <h2>1. Query Approved Sources (Public Visitor + Editor Access)</h2>
-        <form id="searchForm">
-          <label for="queryInput">Educator / Learner Question</label>
-          <input id="queryInput" type="text" value="Why does adding a WHERE filter return too few results from an approximate index?" required />
-          <label for="modeSelect">Retrieval Engine (Compare Chosen vs. Alternative)</label>
-          <select id="modeSelect">
-            <option value="both">Compare Both: pgvector Cosine (<=>) vs. Postgres Keyword FTS (tsvector)</option>
-            <option value="vector">Chosen: pgvector Semantic Cosine Similarity (Approved Only)</option>
-            <option value="keyword">Alternative: PostgreSQL Full-Text Keyword Search (tsvector)</option>
-          </select>
-          <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
-            <button type="submit">Run Trace & Generate Cited Brief</button>
-            <button type="button" class="secondary" id="outOfScopeBtn">Test Out-of-Scope Query (US-4)</button>
-          </div>
-        </form>
-        <div id="resultsArea" style="margin-top:1rem;"></div>
-      </div>
-
-      <div class="card">
-        <h2>2. US-1 Permitted Source Ingestion (Requires X-Editorial-Key Permission)</h2>
-        <form id="ingestForm">
-          <label for="urlInput">Permitted Source URL (github.com, www.postgresql.org, docs.python.org, arxiv.org)</label>
-          <input id="urlInput" type="url" value="https://www.postgresql.org/docs/current/indexes-partial.html" required />
-          <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.5rem;">
-            <div>
-              <label for="codeInput">Source Code</label>
-              <input id="codeInput" type="text" value="SRC-02" required />
-            </div>
-            <div>
-              <label for="handleInput">Contributor Handle (No Email/PII)</label>
-              <input id="handleInput" type="text" value="lukaspresti" required />
-            </div>
-          </div>
-          <label for="titleInput">Title & Verified License</label>
-          <input id="titleInput" type="text" value="PostgreSQL Partial Indexes (PostgreSQL License)" required />
-          <label for="mdInput">Permitted Markdown / Excerpt</label>
-          <textarea id="mdInput" rows="3">## Partial Indexes\nA partial index is built over a subset of a table defined by a WHERE predicate, keeping index size small and speeding filtered queries.</textarea>
-          <button type="submit">Validate & Ingest into PostgreSQL + pgvector</button>
-        </form>
-        <div id="ingestMsg" style="margin-top:0.6rem; font-size:0.88rem;"></div>
-      </div>
-    </section>
-
-    <aside aria-label="Split-Pane Citation Inspector and Editorial Queue">
-      <div class="card" id="inspectorCard" tabindex="-1">
-        <h2>3. Split-Pane Source Passage Inspector (Press Esc to clear)</h2>
-        <div id="inspectorBody" style="color:var(--muted); font-size:0.9rem;">
-          Click or press <strong>Enter</strong> on any inline citation (e.g., <code>[SRC-01 §Filtering]</code>) to trace the claim back to its exact stored PostgreSQL chunk, SHA-256 hash, contributor/reviewer audit trail, and original URL.
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">✓</div>
+        <div>
+          <h1>Verified Knowledge Hub</h1>
+          <p>Answers backed by human-approved sources—no unverified guesses</p>
         </div>
       </div>
 
-      <div class="card">
-        <h2>4. Stored Chunks & Separation-of-Duty Review Queue</h2>
-        <div id="reviewMsg" style="font-size:0.84rem; margin-bottom:0.4rem;"></div>
-        <div id="chunksList" style="max-height:420px; overflow-y:auto;"></div>
+      <nav class="nav-tabs" aria-label="Primary sections">
+        <button type="button" class="nav-tab active" data-tab="ask">Ask a Question</button>
+        <button type="button" class="nav-tab" data-tab="library">Source Library</button>
+        <button type="button" class="nav-tab" data-tab="add">Add Source</button>
+      </nav>
+
+      <div class="auth-actions">
+        <span id="rolePill" class="role-pill">
+          <span class="role-dot"></span>
+          <span id="roleStatus">Visitor (Read-Only)</span>
+        </span>
+        <button type="button" class="secondary sm" id="toggleEditorBtn">Editor Sign-In</button>
       </div>
-    </aside>
+    </div>
+
+    <div id="editorDrawer" class="editor-drawer" role="region" aria-label="Editor Sign-In Controls">
+      <div class="editor-drawer-inner">
+        <strong>Editor Access:</strong>
+        <label for="apiKeyInput" style="margin:0;">Passkey</label>
+        <input id="apiKeyInput" type="password" placeholder="Leave blank for Visitor mode" />
+        <label for="reviewerHandleInput" style="margin:0;">Your Reviewer Name</label>
+        <input id="reviewerHandleInput" type="text" value="megan" aria-label="Reviewer Handle" />
+        <button type="button" class="sm" id="applyAuthBtn">Unlock & Refresh</button>
+        <span class="meta-note">Visitors can search & verify sources freely. Adding or approving sources requires an editor passkey.</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="workspaceGrid" class="workspace-grid">
+      <!-- LEFT COLUMN -->
+      <div>
+        <!-- TAB 1: ASK A QUESTION -->
+        <section id="tab-ask" aria-label="Ask a Question">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Ask a Question</h2>
+                <p class="card-sub">Every answer comes directly from passages checked and approved by a team reviewer.</p>
+              </div>
+            </div>
+
+            <div class="examples-row">
+              <span class="examples-label">Try an example:</span>
+              <button type="button" class="chip" id="exampleFilterBtn">Why does WHERE return too few results?</button>
+              <button type="button" class="chip" id="outOfScopeBtn">Test an unknown topic (no guessing)</button>
+            </div>
+
+            <form id="searchForm">
+              <label for="queryInput">What would you like to know?</label>
+              <input id="queryInput" type="text" value="Why does adding a WHERE filter return too few results from an approximate index?" placeholder="Type your question here..." required />
+
+              <div style="display:flex; flex-wrap:wrap; gap:0.75rem; align-items:flex-end;">
+                <div style="flex:1; min-width:240px;">
+                  <label for="modeSelect">How should we search?</label>
+                  <select id="modeSelect" style="margin-bottom:0;">
+                    <option value="vector">Smart Meaning Search (AI Vector — Recommended)</option>
+                    <option value="keyword">Exact Word Match (PostgreSQL Full-Text Keyword Search)</option>
+                    <option value="both">Compare Both Side-by-Side</option>
+                  </select>
+                </div>
+                <button type="submit">Find Verified Answer</button>
+              </div>
+            </form>
+
+            <div id="resultsArea"></div>
+          </div>
+        </section>
+
+        <!-- TAB 2: SOURCE LIBRARY & REVIEW -->
+        <section id="tab-library" class="hidden" aria-label="Source Library and Review">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Source Library & Review Queue</h2>
+                <p class="card-sub">Browse approved passages, or sign in as an editor to approve or flag new submissions.</p>
+              </div>
+              <span id="libraryCountBadge" class="badge match">0 passages</span>
+            </div>
+            <div id="reviewMsg"></div>
+            <div id="chunksList" style="max-height:560px; overflow-y:auto; margin-top:0.75rem;"></div>
+          </div>
+        </section>
+
+        <!-- TAB 3: ADD A SOURCE -->
+        <section id="tab-add" class="hidden" aria-label="Add a Permitted Source">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Add a Trusted Source</h2>
+                <p class="card-sub">Submit open-license documentation (GitHub, PostgreSQL, Python Docs, or arXiv). New additions stay hidden from visitors until a second teammate reviews and approves them.</p>
+              </div>
+            </div>
+
+            <div id="addAccessNotice" class="alert info" style="margin-top:0; margin-bottom:1rem;">
+              Currently in <strong>Visitor (Read-Only)</strong> mode. Trying to submit without an Editor Passkey will be safely blocked.
+            </div>
+
+            <form id="ingestForm">
+              <label for="urlInput">Source Webpage Link (must be from an approved domain)</label>
+              <input id="urlInput" type="url" value="https://www.postgresql.org/docs/current/indexes-partial.html" required />
+
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem;">
+                <div>
+                  <label for="codeInput">Short Reference Code</label>
+                  <input id="codeInput" type="text" value="SRC-02" required />
+                </div>
+                <div>
+                  <label for="handleInput">Your Username (no email)</label>
+                  <input id="handleInput" type="text" value="lukaspresti" required />
+                </div>
+              </div>
+
+              <label for="titleInput">Document Title & License</label>
+              <input id="titleInput" type="text" value="PostgreSQL Partial Indexes (PostgreSQL License)" required />
+
+              <label for="mdInput">Passage Text</label>
+              <textarea id="mdInput" rows="4">## Partial Indexes
+A partial index is built over a subset of a table defined by a WHERE predicate, keeping index size small and speeding filtered queries.</textarea>
+
+              <button type="submit">Submit for Teammate Review</button>
+            </form>
+            <div id="ingestMsg"></div>
+          </div>
+        </section>
+      </div>
+
+      <!-- RIGHT COLUMN: SOURCE PROOF INSPECTOR -->
+      <aside id="inspectorPanel" class="inspector-sticky" aria-label="Source Proof Panel">
+        <div class="card" id="inspectorCard" tabindex="-1">
+          <div class="card-header">
+            <div>
+              <h2>Source Proof & Approval</h2>
+              <p class="card-sub">Verify the exact original text and who approved it.</p>
+            </div>
+          </div>
+          <div id="inspectorBody" style="color:var(--text-secondary); font-size:0.92rem;">
+            Select <strong>See Source Proof</strong> on any answer to read the exact original passage, check who reviewed it, and open the original website.
+          </div>
+        </div>
+      </aside>
+    </div>
   </main>
+
+  <footer>
+    <span id="auditSummary">Loading system status...</span>
+    <span>Press <strong>Esc</strong> anytime to clear the Source Proof panel</span>
+  </footer>
 
   <script>
     let cachedChunks = new Map();
     let lastTriggerBtn = null;
+    let currentTab = 'ask';
 
     function authHeaders() {
       const key = document.getElementById('apiKeyInput').value.trim();
@@ -312,40 +721,93 @@ const INDEX_HTML = `<!DOCTYPE html>
         .replace(/>/g, '&gt;');
     }
 
+    function cleanSnippet(text) {
+      return String(text || '')
+        .replace(/^#{1,6}\\s+/gm, '')
+        .replace(/\`\`\`[\\s\\S]*?\`\`\`/g, '[code example]')
+        .replace(/\`([^\`]+)\`/g, '$1')
+        .replace(/\\s+/g, ' ')
+        .trim()
+        .slice(0, 220);
+    }
+
+    function statusLabel(status) {
+      if (status === 'approved') return 'Human-Approved';
+      if (status === 'pending') return 'Needs Review';
+      if (status === 'flagged') return 'Flagged';
+      return status;
+    }
+
+    function switchTab(tab) {
+      currentTab = tab;
+      document.querySelectorAll('.nav-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.tab === tab);
+      });
+      ['ask', 'library', 'add'].forEach(t => {
+        document.getElementById('tab-' + t).classList.toggle('hidden', t !== tab);
+      });
+      const showInspector = (tab === 'ask' || tab === 'library');
+      document.getElementById('inspectorPanel').classList.toggle('hidden', !showInspector);
+      document.getElementById('workspaceGrid').classList.toggle('single-col', !showInspector);
+    }
+
+    document.querySelectorAll('.nav-tab').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    document.getElementById('toggleEditorBtn').addEventListener('click', () => {
+      document.getElementById('editorDrawer').classList.toggle('open');
+    });
+
     async function loadAuditAndChunks() {
       const [auditRes, chunksRes] = await Promise.all([
         fetch('/api/audit').then(r => r.json()),
         fetch('/api/chunks', { headers: authHeaders() }).then(r => r.json())
       ]);
 
-      document.getElementById('roleStatus').textContent = chunksRes.editorAccess
-        ? 'Authorized Contributor/Reviewer (Full Queue Visible)'
-        : 'Public Visitor (Read-Only: Approved Chunks Only)';
+      const rolePill = document.getElementById('rolePill');
+      const roleStatus = document.getElementById('roleStatus');
+      const addNotice = document.getElementById('addAccessNotice');
+      const reviewerName = document.getElementById('reviewerHandleInput').value.trim() || 'editor';
+
+      if (chunksRes.editorAccess) {
+        rolePill.classList.add('editor');
+        roleStatus.textContent = 'Editor Mode (@' + reviewerName + ')';
+        addNotice.className = 'alert ok';
+        addNotice.innerHTML = '<strong>Editor Mode Active:</strong> You can submit new sources and review pending passages.';
+      } else {
+        rolePill.classList.remove('editor');
+        roleStatus.textContent = 'Visitor (Read-Only)';
+        addNotice.className = 'alert info';
+        addNotice.innerHTML = 'Currently in <strong>Visitor (Read-Only)</strong> mode. Only signed-in editors can submit or approve sources—trying without a passkey will be blocked.';
+      }
 
       document.getElementById('auditSummary').innerHTML =
-        '<span>Version: <strong>v' + escapeHtml(auditRes.version) + '</strong></span> · ' +
-        '<span>Backend: <strong>' + escapeHtml(auditRes.backend) + '</strong></span> · ' +
-        '<span>Chunks: <strong>' + auditRes.total_chunks + '</strong></span> · ' +
-        '<span>Provenance: <strong>' + auditRes.provenance_completeness_pct + '%</strong></span> · ' +
-        '<span>Vector Dims: <strong>' + auditRes.min_dims + '</strong></span>';
+        'Checked Release <strong>v' + escapeHtml(auditRes.version) + '</strong> · ' +
+        '<strong>' + auditRes.total_chunks + '</strong> verified passages · ' +
+        '<strong>' + auditRes.provenance_completeness_pct + '%</strong> source-linked';
+
+      document.getElementById('libraryCountBadge').textContent = chunksRes.chunks.length + ' passages';
 
       cachedChunks.clear();
       const listEl = document.getElementById('chunksList');
       listEl.innerHTML = chunksRes.chunks.map(c => {
         cachedChunks.set(Number(c.chunk_id), c);
         return '<div class="chunk-row">' +
-          '<div>' +
-            '<strong>[' + escapeHtml(c.source_code) + ' §' + escapeHtml(c.section_title) + ']</strong> ' +
-            '<span class="badge ' + escapeHtml(c.review_status) + '">' + escapeHtml(c.review_status) + '</span>' +
-            '<div style="font-size:0.78rem; color:var(--muted);">chunk_id=' + c.chunk_id +
-              ' · by <code>' + escapeHtml(c.submitted_by) + '</code>' +
-              (c.reviewed_by ? (' · reviewed by <code>' + escapeHtml(c.reviewed_by) + '</code>') : '') +
+          '<div style="flex:1; min-width:220px;">' +
+            '<div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">' +
+              '<strong>' + escapeHtml(c.section_title) + '</strong>' +
+              '<span class="badge ' + escapeHtml(c.review_status) + '">' + escapeHtml(statusLabel(c.review_status)) + '</span>' +
+            '</div>' +
+            '<div class="meta-note">' +
+              escapeHtml(c.source_code) + ' · Added by <strong>@' + escapeHtml(c.submitted_by) + '</strong>' +
+              (c.reviewed_by ? (' · Checked by <strong>@' + escapeHtml(c.reviewed_by) + '</strong>') : ' · Waiting for review') +
             '</div>' +
           '</div>' +
-          '<div style="display:flex; gap:0.35rem;">' +
-            '<button type="button" class="citation-btn" onclick="inspectChunk(' + c.chunk_id + ', this)">Inspect</button>' +
-            '<button type="button" class="secondary" style="min-height:34px; padding:0.2rem 0.5rem; font-size:0.78rem;" onclick="setStatus(' + c.chunk_id + ', \\'approved\\')">Approve</button>' +
-            '<button type="button" class="secondary" style="min-height:34px; padding:0.2rem 0.5rem; font-size:0.78rem;" onclick="setStatus(' + c.chunk_id + ', \\'flagged\\')">Flag</button>' +
+          '<div style="display:flex; gap:0.4rem; flex-wrap:wrap;">' +
+            '<button type="button" class="sm" onclick="inspectChunk(' + c.chunk_id + ', this)">View Proof</button>' +
+            '<button type="button" class="secondary sm" onclick="setStatus(' + c.chunk_id + ', \\'approved\\')">Approve</button>' +
+            '<button type="button" class="secondary sm" onclick="setStatus(' + c.chunk_id + ', \\'flagged\\')">Flag</button>' +
           '</div>' +
         '</div>';
       }).join('');
@@ -364,24 +826,35 @@ const INDEX_HTML = `<!DOCTYPE html>
       if (!c) return;
       const deepLink = c.source_url.split('#')[0] + c.section_anchor;
       document.getElementById('inspectorBody').innerHTML =
-        '<div style="margin-bottom:0.5rem;">' +
-          '<strong>[' + escapeHtml(c.source_code) + ' §' + escapeHtml(c.section_title) + ']</strong> ' +
-          '<span class="badge ' + escapeHtml(c.review_status) + '">' + escapeHtml(c.review_status) + '</span> ' +
-          '<a href="' + escapeHtml(deepLink) + '" target="_blank" rel="noopener" style="color:var(--accent); font-size:0.84rem; margin-left:0.4rem;">Open Original Passage ↗</a>' +
+        '<div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.6rem;">' +
+          '<strong style="font-size:1.02rem; color:var(--text);">' + escapeHtml(c.section_title) + '</strong>' +
+          '<span class="badge ' + escapeHtml(c.review_status) + '">' + escapeHtml(statusLabel(c.review_status)) + '</span>' +
         '</div>' +
-        '<div style="font-size:0.82rem; color:var(--muted); margin-bottom:0.5rem;">' +
-          'DB Provenance: <code>sources.id=' + c.source_id + ' -> source_chunks.id=' + c.chunk_id + '</code> · Checked: <code>' + escapeHtml(String(c.source_checked_on || '').slice(0, 10)) + '</code><br/>' +
-          'SHA-256: <code>' + escapeHtml((c.content_sha256 || '').slice(0, 16)) + '...</code> · License: <strong>' + escapeHtml(c.license) + '</strong><br/>' +
-          'Submitted by: <code>' + escapeHtml(c.submitted_by) + '</code> · Reviewed by: <code>' + escapeHtml(c.reviewed_by || 'unreviewed') + '</code><br/>' +
-          'Original Source Link: <a href="' + escapeHtml(deepLink) + '" target="_blank" rel="noopener" style="color:var(--accent);">' + escapeHtml(deepLink) + '</a>' +
+        '<div class="meta-grid">' +
+          '<div class="meta-item"><span>Source</span><strong>' + escapeHtml(c.source_code) + ' (' + escapeHtml(c.license) + ')</strong></div>' +
+          '<div class="meta-item"><span>Checked Date</span><strong>' + escapeHtml(String(c.source_checked_on || '').slice(0, 10)) + '</strong></div>' +
+          '<div class="meta-item"><span>Added By</span><strong>@' + escapeHtml(c.submitted_by) + '</strong></div>' +
+          '<div class="meta-item"><span>Verified By</span><strong>' + (c.reviewed_by ? '@' + escapeHtml(c.reviewed_by) : 'Pending Review') + '</strong></div>' +
         '</div>' +
-        '<pre>' + escapeHtml(c.content) + '</pre>';
+        '<div style="margin-bottom:0.85rem;">' +
+          '<a href="' + escapeHtml(deepLink) + '" target="_blank" rel="noopener" style="display:inline-flex; align-items:center; gap:0.35rem; font-weight:600; font-size:0.9rem;">Read Original Source Passage ↗</a>' +
+        '</div>' +
+        '<div class="passage-box">' + escapeHtml(c.content) + '</div>' +
+        '<details class="tech-details">' +
+          '<summary>Technical & Database Verification Details</summary>' +
+          '<div style="margin-top:0.5rem; line-height:1.7;">' +
+            'Record ID: <code>sources.id=' + c.source_id + '</code> → <code>source_chunks.id=' + c.chunk_id + '</code><br/>' +
+            'Content Fingerprint (SHA-256): <code>' + escapeHtml((c.content_sha256 || '').slice(0, 16)) + '...</code><br/>' +
+            'Direct URL: <code>' + escapeHtml(deepLink) + '</code>' +
+          '</div>' +
+        '</details>';
       document.getElementById('inspectorCard').focus();
     };
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        document.getElementById('inspectorBody').textContent = 'Inspector closed via Esc. Select any citation to trace its stored source chunk.';
+        document.getElementById('inspectorBody').innerHTML =
+          'Panel cleared. Select <strong>See Source Proof</strong> on any answer to verify its source.';
         if (lastTriggerBtn) lastTriggerBtn.focus();
       }
     });
@@ -396,33 +869,47 @@ const INDEX_HTML = `<!DOCTYPE html>
       });
       const data = await resp.json();
       if (!resp.ok) {
-        msgEl.innerHTML = '<span style="color:var(--danger);">HTTP ' + resp.status + ': ' + escapeHtml(data.error) + '</span>';
+        const hint = resp.status === 403 && !document.getElementById('apiKeyInput').value.trim()
+          ? ' Click "Editor Sign-In" at the top right to enter an editor passkey.'
+          : '';
+        msgEl.innerHTML = '<div class="alert error"><strong>Action blocked:</strong> ' + escapeHtml(data.error) + hint + '</div>';
       } else {
-        msgEl.innerHTML = '<span style="color:var(--ok);">Chunk ' + chunkId + ' marked ' + escapeHtml(status) + ' by ' + escapeHtml(reviewerHandle) + '.</span>';
+        msgEl.innerHTML = '<div class="alert ok">Passage marked <strong>' + escapeHtml(statusLabel(status)) + '</strong> by <strong>@' + escapeHtml(reviewerHandle) + '</strong>.</div>';
         await loadAuditAndChunks();
       }
     };
 
     function renderHitBlock(title, res) {
       if (res.insufficientEvidence) {
-        return '<div class="alert-warn" style="margin-bottom:0.75rem;">' +
-          '<strong>' + escapeHtml(title) + ':</strong> Insufficient permitted source evidence found in approved PostgreSQL chunks (max score: ' + (res.rawCandidateTopScore ?? res.topScore ?? 0) + '). Refusing to fabricate an ungrounded claim.' +
+        return '<div class="result-group">' +
+          '<div class="result-group-title"><span>' + escapeHtml(title) + '</span></div>' +
+          '<div class="alert warn">' +
+            '<strong>No verified answer found.</strong> We couldn\\'t find enough approved information in our library to answer this safely, so we won\\'t make up an answer.' +
+          '</div>' +
         '</div>';
       }
-      const synthesis = res.hits.map((h, idx) => {
-        const snippet = h.content.replace(/\\s+/g, ' ').slice(0, 210);
-        const scoreTxt = h.similarity !== undefined ? ('cosine=' + h.similarity) : ('fts_rank=' + h.rank_score);
-        return '<div style="margin-bottom:0.65rem;">' +
-          '<span>Claim ' + (idx + 1) + ': ' + escapeHtml(snippet) + '... </span>' +
-          '<button type="button" class="citation-btn" onclick="inspectChunk(' + h.chunk_id + ', this)">' +
-            escapeHtml(h.citationLabel) + ' (' + scoreTxt + ')' +
-          '</button>' +
-          '<a href="' + escapeHtml(h.deepLink) + '" target="_blank" rel="noopener" style="color:var(--accent); font-size:0.8rem; margin-left:0.25rem;">Source ↗</a>' +
+      const cards = res.hits.map((h, idx) => {
+        const snippet = cleanSnippet(h.content);
+        const matchLabel = h.similarity !== undefined
+          ? ('Relevance: ' + Math.round(Number(h.similarity) * 100) + '%')
+          : ('Keyword Score: ' + h.rank_score);
+        return '<div class="answer-card">' +
+          '<div class="answer-top">' +
+            '<span class="answer-title">' + (idx + 1) + '. ' + escapeHtml(h.section_title || h.citationLabel) + '</span>' +
+            '<span class="badge match">' + escapeHtml(matchLabel) + '</span>' +
+          '</div>' +
+          '<p class="answer-snippet">' + escapeHtml(snippet) + '...</p>' +
+          '<div class="answer-actions">' +
+            '<button type="button" class="sm" onclick="inspectChunk(' + h.chunk_id + ', this)">See Source Proof</button>' +
+            '<a href="' + escapeHtml(h.deepLink) + '" target="_blank" rel="noopener" style="font-size:0.86rem; font-weight:600;">Open Original ↗</a>' +
+            '<span class="meta-note">Approved by @' + escapeHtml(h.reviewed_by || 'reviewer') + '</span>' +
+          '</div>' +
         '</div>';
       }).join('');
-      return '<div style="border:1px solid var(--border); border-radius:0.45rem; padding:0.75rem; margin-bottom:0.75rem;">' +
-        '<h3 style="margin:0 0 0.5rem 0; font-size:0.93rem;">' + escapeHtml(title) + '</h3>' +
-        synthesis +
+
+      return '<div class="result-group">' +
+        '<div class="result-group-title"><span>' + escapeHtml(title) + '</span><span>' + res.hits.length + ' verified matches</span></div>' +
+        cards +
       '</div>';
     }
 
@@ -436,17 +923,25 @@ const INDEX_HTML = `<!DOCTYPE html>
       }).then(r => r.json());
 
       let html = '';
-      if (res.vector) html += renderHitBlock('Chosen: pgvector Semantic Cosine Search (Approved Only)', res.vector);
-      if (res.keyword) html += renderHitBlock('Alternative Tried: PostgreSQL Full-Text Keyword Search (tsvector)', res.keyword);
+      if (res.vector) html += renderHitBlock('Smart Meaning Search (AI Vector)', res.vector);
+      if (res.keyword) html += renderHitBlock('Exact Word Match (Keyword Search)', res.keyword);
       document.getElementById('resultsArea').innerHTML = html;
-      if (res.vector && res.vector.hits && res.vector.hits[0]) {
-        inspectChunk(res.vector.hits[0].chunk_id, null);
+
+      const firstHit = (res.vector && res.vector.hits && res.vector.hits[0])
+        || (res.keyword && res.keyword.hits && res.keyword.hits[0]);
+      if (firstHit) {
+        inspectChunk(firstHit.chunk_id, null);
       }
     }
 
     document.getElementById('applyAuthBtn').addEventListener('click', () => loadAuditAndChunks());
     document.getElementById('searchForm').addEventListener('submit', (e) => {
       e.preventDefault();
+      runQuery();
+    });
+
+    document.getElementById('exampleFilterBtn').addEventListener('click', () => {
+      document.getElementById('queryInput').value = 'Why does adding a WHERE filter return too few results from an approximate index?';
       runQuery();
     });
 
@@ -458,7 +953,7 @@ const INDEX_HTML = `<!DOCTYPE html>
     document.getElementById('ingestForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const msgEl = document.getElementById('ingestMsg');
-      msgEl.textContent = 'Checking X-Editorial-Key permission, allowlist, and SHA-256...';
+      msgEl.innerHTML = '<div class="alert info">Checking permissions and validating source...</div>';
       const resp = await fetch('/api/ingest', {
         method: 'POST',
         headers: authHeaders(),
@@ -473,9 +968,12 @@ const INDEX_HTML = `<!DOCTYPE html>
       });
       const data = await resp.json();
       if (!resp.ok) {
-        msgEl.innerHTML = '<span style="color:var(--danger);">HTTP ' + resp.status + ' Rejected: ' + escapeHtml(data.error) + '</span>';
+        const hint = resp.status === 403 && !document.getElementById('apiKeyInput').value.trim()
+          ? ' Click "Editor Sign-In" at the top right to enter an editor passkey.'
+          : '';
+        msgEl.innerHTML = '<div class="alert error"><strong>Could not add source:</strong> ' + escapeHtml(data.error) + hint + '</div>';
       } else {
-        msgEl.innerHTML = '<span style="color:var(--ok);">HTTP 201: Ingested ' + data.chunksInserted + ' pending chunks (requires approval by a reviewer != ' + escapeHtml(data.submittedBy) + ').</span>';
+        msgEl.innerHTML = '<div class="alert ok"><strong>Submitted!</strong> Added ' + data.chunksInserted + ' passages for review. A teammate other than <strong>@' + escapeHtml(data.submittedBy) + '</strong> must approve them before visitors can see them.</div>';
         await loadAuditAndChunks();
       }
     });
