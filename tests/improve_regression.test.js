@@ -79,5 +79,17 @@ test('IS-373 Improve Stage Regression Checks: URL Fragment Canonicalization & Di
     assert.equal(chunk.reviewed_by, 'megan');
     assert.equal(chunk.deepLink, 'https://github.com/pgvector/pgvector#querying');
   });
+
+  await t.test('Improve Regression 3: GET / serves non-technical plain-English UI with clear navigation and Source Proof panel', async () => {
+    const homeResp = await fetch(`${baseUrl}/`);
+    assert.equal(homeResp.status, 200);
+    const html = await homeResp.text();
+    assert.match(html, /Verified Knowledge Hub/);
+    assert.match(html, /Ask a Question/);
+    assert.match(html, /Source Library/);
+    assert.match(html, /Add Source/);
+    assert.match(html, /Source Proof &amp;|Source Proof & Approval/);
+    assert.match(html, /Smart Meaning Search/);
+  });
 });
 
