@@ -9,7 +9,7 @@
     "compare": "node scripts/compare_alternatives.js",
     "check:release": "node scripts/run_release_checks.js",
     "db:reset": "node -e \"import('node:fs/promises').then(fs => fs.rm('./.pglite-data', { recursive: true, force: true })).then(() => console.log('Cleared local .pglite-data; run npm run seed or npm start to re-initialize.'))\"",
-    "test": "node --test tests/us2_storage_and_us1_review.test.js tests/checked_release_integration.test.js tests/improve_regression.test.js"
+    "test": "node --test --test-concurrency=1 tests/us2_storage_and_us1_review.test.js tests/checked_release_integration.test.js tests/improve_regression.test.js"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.2.17",
