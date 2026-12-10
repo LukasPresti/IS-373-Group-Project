@@ -9,7 +9,7 @@ import { EMBEDDING_DIMS, EMBEDDING_MODEL } from './db/embedder.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PGVECTOR_README_PATH = path.resolve(__dirname, '../data/sources/pgvector-readme.md');
 const MUSEUM_HTML_PATH = path.resolve(__dirname, './museum.html');
-const PORTFOLIO_DIST_PATH = path.resolve(__dirname, '../../public/portfolio');
+const PORTFOLIO_DIST_PATH = path.resolve(__dirname, '../public/portfolio');
 
 export async function ensureSeeded(storage) {
   await storage.initSchema();
@@ -53,8 +53,22 @@ function hasEditorialPermission(req, expectedKey) {
 
 const MIME_TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
 async function servePortfolio(req, res, pathname) {
-  if (req.method !== 'GET' || !(pathname === '/portfolio' || pathname.startsWith('/portfolio/'))) return false;
-  let requested = pathname === '/portfolio' || pathname === '/portfolio/' ? 'index.html' : pathname.slice('/portfolio/'.length);
+  if (req.method !== 'GET') return false;
+
+  const isRoot = pathname === '/';
+  const isPortfolioRoute = pathname === '/portfolio' || pathname.startsWith('/portfolio/');
+  const isAssetRoute = pathname.startsWith('/assets/');
+  if (!isRoot && !isPortfolioRoute && !isAssetRoute) return false;
+
+  let requested;
+  if (isRoot || pathname === '/portfolio' || pathname === '/portfolio/') {
+    requested = 'index.html';
+  } else if (pathname.startsWith('/portfolio/')) {
+    requested = pathname.slice('/portfolio/'.length);
+  } else {
+    requested = pathname.slice('/'.length);
+  }
+
   try { requested = decodeURIComponent(requested); } catch { res.writeHead(400).end('Bad path'); return true; }
   const filePath = path.resolve(PORTFOLIO_DIST_PATH, requested);
   if (!filePath.startsWith(PORTFOLIO_DIST_PATH + path.sep) && filePath !== PORTFOLIO_DIST_PATH) {
@@ -65,11 +79,13 @@ async function servePortfolio(req, res, pathname) {
     const content = await fs.readFile(filePath);
     res.writeHead(200, { 'Content-Type': MIME_TYPES[path.extname(filePath)] || 'application/octet-stream', 'Cache-Control': path.extname(filePath) === '.html' ? 'no-cache' : 'public, max-age=31536000, immutable' });
     res.end(content);
+    return true;
   } catch {
+    if (isRoot) return false;
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Portfolio build not found. Run `cd portfolio && npm install && npm run build`.');
+    return true;
   }
-  return true;
 }
 
 export function createAppServer({ storage, editorialApiKey = process.env.EDITORIAL_API_KEY || 'is373-dev-editorial-key' } = {}) {

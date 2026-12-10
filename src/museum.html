@@ -33,14 +33,37 @@
       <div class="hero-index"><span>01 — The collection</span><br>Knowledge, made navigable<br>OPEN TO EXPLORE</div><div class="scroll-note">Scroll to enter the archive</div>
     </section>
     <section class="intro" aria-label="About the archive"><div><div class="eyebrow">Not another folder</div><h2>A place where<br>knowledge takes shape.</h2></div><div><p>Meet your team's knowledge as a world, not a pile of files. Travel a guided path through source documents, ideas, and the tools that connect them—then open any artifact to inspect its evidence.</p></div><div class="stats"><div class="stat"><strong id="statSources">—</strong><span>verified passages</span></div><div class="stat"><strong>01</strong><span>connected collection</span></div><div class="stat"><strong>100%</strong><span>source-linked by design</span></div></div></section>
+    <style>
+      .museum .gallery{min-height:480px;cursor:grab;touch-action:none;user-select:none;background:radial-gradient(ellipse at 50% 45%,rgba(34,54,54,.36),rgba(13,18,20,.98) 68%,#0b0f11 100%)}
+      .museum .gallery:active{cursor:grabbing}
+      .museum .gallery:before{display:none}
+      .museum .gallery canvas{position:absolute;inset:0;width:100%;height:100%;display:block;z-index:1;pointer-events:auto}
+      .museum .gallery-hud{position:absolute;inset:0;z-index:3;pointer-events:none}
+      .museum .gallery-hud *{pointer-events:none}
+      .museum .gallery-rail{display:none}
+      .museum .gallery-depth{position:absolute;left:25px;bottom:18px;font:10px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:#a9c8b3;pointer-events:none}
+      .museum .gallery-hint-corner{position:absolute;right:25px;bottom:18px;font:9px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:#8e948c;pointer-events:none}
+      .museum .exhibit-track{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);pointer-events:none}
+      .museum .flight-controls{pointer-events:none;position:relative;z-index:4}
+      .museum .flight-controls button{pointer-events:auto}
+      .museum .exhibit-detail button{pointer-events:auto}
+    </style>
     <section class="section museum" id="museum" aria-labelledby="museumTitle">
-      <div class="section-heading"><div><div class="eyebrow">The virtual museum · 01—03</div><h2 id="museumTitle">Follow the thread.</h2></div><p>Glide through the collection on a steady, guided track. Move one exhibit at a time—no getting lost, no awkward wandering.</p></div>
-      <div class="museum-headline"><span><i class="live-dot"></i>Collection open</span><span id="museumCounter">Exhibit 01 / 03</span></div>
-      <div class="gallery" id="gallery" aria-label="Interactive first-person museum exhibit gallery. Use left and right arrow keys or the controls to move between exhibits.">
-        <div class="gallery-caption">Guided flight path · select an artifact to inspect</div><div class="gallery-index" id="galleryIndex">01 / 03</div><div class="gallery-rail"></div><div class="exhibit-track" id="exhibitTrack"></div>
+      <div class="section-heading"><div><div class="eyebrow">The virtual museum · 01—03</div><h2 id="museumTitle">Follow the thread.</h2></div><p>Glide through the 3D wireframe corridor freely or along the guided track. Empty or full, every wall bay remains navigable.</p></div>
+      <div class="museum-headline"><span><i class="live-dot"></i>Collection open · <a href="/portfolio/" style="color:var(--gold);text-decoration:underline;text-underline-offset:4px">Open Fullscreen 3D Archive ↗</a></span><span id="museumCounter">Exhibit 01 / 00</span></div>
+      <div class="gallery" id="gallery" tabindex="0" aria-label="Interactive first-person 3D museum corridor. Use W S A D, arrow keys, mouse wheel, drag, or controls to walk through the wireframe tunnel.">
+        <canvas id="corridorCanvas" aria-hidden="true"></canvas>
+        <div class="gallery-hud">
+          <div class="gallery-caption">Guided flight path · select an artifact to inspect</div>
+          <div class="gallery-index" id="galleryIndex">01 / 00</div>
+          <div class="gallery-depth" id="galleryDepth">Z: −00m / −120m · STOP 01 / 10</div>
+          <div class="gallery-hint-corner">CORRIDOR ACTIVE · 12 SEGMENTS</div>
+          <div class="gallery-rail"></div>
+          <div class="exhibit-track" id="exhibitTrack"></div>
+        </div>
       </div>
-      <div class="flight-controls"><div class="control-buttons"><button class="icon-button" id="prevExhibit" aria-label="Previous exhibit">←</button><button class="icon-button" id="nextExhibit" aria-label="Next exhibit">→</button></div><div class="flight-help">← → or A / D to glide · swipe or drag · click an artifact to inspect</div><div class="progress" aria-hidden="true"><span id="flightProgress"></span></div><button class="icon-button" id="autoFlight" aria-label="Toggle guided flight" title="Toggle guided flight">▷</button></div>
-      <div class="exhibit-detail"><div><div class="eyebrow" id="detailEyebrow">Current exhibit · 01</div><h3 id="detailTitle">The source library</h3><p id="detailDescription">Primary texts, trusted references, and the passages that make an answer verifiable.</p></div><button class="button ghost" id="inspectExhibit">Inspect this artifact ↗</button></div>
+      <div class="flight-controls"><div class="control-buttons"><button class="icon-button" id="prevExhibit" aria-label="Previous stop">←</button><button class="icon-button" id="nextExhibit" aria-label="Next stop">→</button></div><div class="flight-help">W/S or ↑/↓ walk forward/back · A/D or ←/→ glide &amp; switch · wheel or drag to look &amp; move</div><div class="progress" aria-hidden="true"><span id="flightProgress"></span></div><button class="icon-button" id="autoFlight" aria-label="Toggle guided flight" title="Toggle guided flight">▷</button></div>
+      <div class="exhibit-detail"><div><div class="eyebrow" id="detailEyebrow">Current exhibit · 01</div><h3 id="detailTitle">Wireframe corridor ready</h3><p id="detailDescription">Walk the corridor freely with W/S, A/D, arrow keys, mouse wheel, or drag. Add approved sources to populate wall bays.</p></div><button class="button ghost" id="inspectExhibit">Inspect this artifact ↗</button></div>
     </section>
     <section class="section workbench" id="workbench" aria-labelledby="deskTitle">
       <div class="section-heading"><div><div class="eyebrow">Beyond the gallery</div><h2 id="deskTitle">The research desk.</h2></div><p>Ask a question, trace an answer to its original passage, or browse the reviewed collection. Every answer is grounded in approved source material.</p></div>
@@ -57,7 +80,22 @@ A partial index is built over a subset of a table defined by a WHERE predicate.<
   <div id="editorDrawer" class="hidden" style="position:fixed;z-index:30;right:5vw;top:72px;width:min(380px,90vw);padding:22px;background:#e8e4d8;color:#202728;border:1px solid #c9c4b8;box-shadow:0 20px 60px #0008"><h3 style="font:24px Georgia;margin:0 0 6px">Editor access</h3><p class="subtle">A passkey is required to add or review sources.</p><label class="field-label" for="apiKeyInput">Editor passkey</label><input class="input" id="apiKeyInput" type="password" placeholder="Enter passkey"><label class="field-label" for="reviewerHandleInput">Reviewer handle</label><input class="input" id="reviewerHandleInput" value="megan"><button class="button" id="applyAuthBtn">Unlock collection</button><div id="authMessage" class="subtle" style="margin-top:10px"></div></div>
   <script>
     const $ = (id) => document.getElementById(id);
-    const state = { chunks: [], exhibits: [], selected: 0, auto: null, dragX: null, editor: false };
+    const state = { chunks: [], exhibits: [], selected: 0, virtualStop: 0, auto: null, editor: false };
+    const MIN_CORRIDOR_SEGMENTS = 12;
+    const SEGMENT_DEPTH = 12;
+    const MIN_VIRTUAL_STOPS = 10;
+    const MIN_FLIGHT_DEPTH = 120;
+    const cam = {
+      x: 0, y: 0, z: 0, yaw: 0, pitch: 0,
+      targetX: 0, targetY: 0, targetZ: 0, targetYaw: 0, targetPitch: 0,
+      dragging: false, dragMoved: false, lastClientX: 0, lastClientY: 0,
+      museumInView: false, hoverId: -1, hitBoxes: [], keys: Object.create(null)
+    };
+    const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+    const pad2 = (n) => String(Math.max(0, Math.floor(n))).padStart(2, '0');
+    const getTotalStops = () => Math.max(MIN_VIRTUAL_STOPS, state.exhibits.length);
+    const getMaxDepth = () => Math.max(MIN_FLIGHT_DEPTH, (getTotalStops() - 1) * SEGMENT_DEPTH);
+    const getSegmentCount = () => Math.max(MIN_CORRIDOR_SEGMENTS, Math.ceil(getMaxDepth() / SEGMENT_DEPTH) + 2);
     const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
     const authHeaders = () => { const key = $('apiKeyInput').value.trim(); return key ? {'Content-Type':'application/json','X-Editorial-Key':key} : {'Content-Type':'application/json'}; };
     function setTab(tab) {
@@ -72,40 +110,407 @@ A partial index is built over a subset of a table defined by a WHERE predicate.<
     $('editorToggle').addEventListener('click', () => $('editorDrawer').classList.toggle('hidden'));
     $('applyAuthBtn').addEventListener('click', async () => { await loadCollection(); $('authMessage').textContent = state.editor ? 'Editor mode enabled.' : 'Access not confirmed. Check the passkey and try again.'; });
     function createExhibits(chunks) {
-      const groups = new Map();
-      chunks.forEach((chunk) => { const key = chunk.source_code || 'Collection'; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(chunk); });
-      const sourceGroups = [...groups.entries()];
-      const base = [
-        {title:'The source library', eyebrow:'01 · Primary texts', description:'Primary texts, trusted references, and the passages that make an answer verifiable.', icon:'⌘'},
-        {title:'The evidence room', eyebrow:'02 · Verified passages', description:'Section-aware knowledge, reviewed by a teammate and linked back to its source.', icon:'◉'},
-        {title:'The research tools', eyebrow:'03 · Instruments', description:'Meaning search, keyword comparison, provenance checks, and careful human review.', icon:'⌁'}
-      ];
-      state.exhibits = base.map((item, index) => ({...item, source: sourceGroups[index % Math.max(sourceGroups.length, 1)] || ['Collection', []]}));
+      if (!chunks || !chunks.length) {
+        state.exhibits = [];
+        state.selected = 0;
+        renderExhibits();
+        return;
+      }
+      const icons = ['⌘', '◉', '⌁', '◈', '✧'];
+      state.exhibits = chunks.slice(0, 12).map((chunk, index) => ({
+        title: chunk.section_title || `Artifact ${pad2(index + 1)}`,
+        eyebrow: `${pad2(index + 1)} · ${chunk.source_code || 'SOURCE'}`,
+        description: String(chunk.content || '').replace(/^#{1,6}\s+/gm, '').replace(/\s+/g, ' ').slice(0, 180) + '…',
+        icon: icons[index % icons.length],
+        source: [chunk.source_code || 'Collection', [chunk]],
+        chunk
+      }));
+      state.selected = clamp(state.selected, 0, Math.max(0, state.exhibits.length - 1));
       renderExhibits();
     }
-    function renderExhibits() {
-      const track = $('exhibitTrack'); const count = state.exhibits.length || 3; const current = state.selected;
-      track.innerHTML = state.exhibits.map((exhibit, index) => {
-        const offset = index - current;
-        const visible = Math.abs(offset) <= 1;
-        const transform = `translate(calc(-50% + ${offset * 350}px), -50%) scale(${offset === 0 ? 1 : .82})`;
-        const [code, sourceChunks] = exhibit.source;
-        return `<button class="exhibit ${offset === 0 ? 'active':''}" data-index="${index}" aria-label="${escapeHtml(exhibit.title)}${offset === 0 ? ', current exhibit' : ''}" aria-current="${offset === 0 ? 'true':'false'}" style="transform:${transform};opacity:${visible ? (offset === 0 ? 1 : .58) : 0};pointer-events:${visible ? 'auto':'none'};z-index:${10-Math.abs(offset)}"><span class="artifact-icon" aria-hidden="true">${exhibit.icon}</span><span><span class="eyebrow">${escapeHtml(exhibit.eyebrow)}</span><h3>${escapeHtml(exhibit.title)}</h3><p>${escapeHtml(sourceChunks.length ? `${sourceChunks.length} passages · ${code}` : 'A connected space for your team's knowledge')}</p></span><span class="exhibit-foot"><span>${escapeHtml(code)}</span><span>Inspect ↗</span></span></button>`;
-      }).join('');
-      track.querySelectorAll('.exhibit').forEach((button) => button.addEventListener('click', () => { const index = Number(button.dataset.index); if (index !== state.selected) goTo(index); else inspectExhibit(); }));
-      const item = state.exhibits[current]; if (!item) return;
-      $('detailEyebrow').textContent = `Current exhibit · 0${current+1}`; $('detailTitle').textContent = item.title; $('detailDescription').textContent = item.description;
-      $('galleryIndex').textContent = `0${current+1} / 0${count}`; $('museumCounter').textContent = `Exhibit 0${current+1} / 0${count}`;
-      $('flightProgress').style.width = `${count === 1 ? 100 : current/(count-1)*100}%`;
+    function syncHudReadout() {
+      const exhibitCount = state.exhibits.length;
+      const totalStops = getTotalStops();
+      const maxDepth = getMaxDepth();
+      const progressStop = clamp(Math.round((-cam.targetZ / maxDepth) * (totalStops - 1)), 0, totalStops - 1);
+      state.virtualStop = progressStop;
+      const activeIdx = exhibitCount ? clamp(progressStop, 0, exhibitCount - 1) : 0;
+      state.selected = activeIdx;
+      const idxLabel = exhibitCount ? `${pad2(activeIdx + 1)} / ${pad2(exhibitCount)}` : `01 / 00`;
+      $('galleryIndex').textContent = idxLabel;
+      $('museumCounter').textContent = exhibitCount ? `Exhibit ${idxLabel}` : `Exhibit 01 / 00`;
+      $('galleryDepth').textContent = `Z: −${pad2(Math.round(-cam.targetZ))}m / −${Math.round(maxDepth)}m · STOP ${pad2(progressStop + 1)} / ${pad2(totalStops)}`;
+      $('flightProgress').style.width = `${clamp((-cam.targetZ / maxDepth) * 100, 0, 100)}%`;
+      const item = state.exhibits[activeIdx];
+      if (item) {
+        $('detailEyebrow').textContent = `Current exhibit · ${pad2(activeIdx + 1)}`;
+        $('detailTitle').textContent = item.title;
+        $('detailDescription').textContent = item.description;
+      } else {
+        $('detailEyebrow').textContent = `Corridor stop · ${pad2(progressStop + 1)} of ${pad2(totalStops)}`;
+        $('detailTitle').textContent = 'Empty gallery corridor active';
+        $('detailDescription').textContent = 'Walk freely down the 12-segment wireframe tunnel (120m flight path). Add permitted sources in the workbench to populate exhibit bays.';
+      }
     }
-    function goTo(index) { state.selected = (index + state.exhibits.length) % state.exhibits.length; renderExhibits(); }
-    $('prevExhibit').addEventListener('click', () => goTo(state.selected - 1)); $('nextExhibit').addEventListener('click', () => goTo(state.selected + 1));
-    $('autoFlight').addEventListener('click', () => { if (state.auto) { clearInterval(state.auto); state.auto = null; $('autoFlight').textContent = '▷'; $('autoFlight').setAttribute('aria-label','Start guided flight'); } else { state.auto = setInterval(() => goTo(state.selected + 1), 4200); $('autoFlight').textContent = 'Ⅱ'; $('autoFlight').setAttribute('aria-label','Pause guided flight'); } });
-    $('gallery').addEventListener('keydown', (event) => { if (event.key === 'ArrowRight' || event.key.toLowerCase() === 'd') { event.preventDefault(); goTo(state.selected + 1); } if (event.key === 'ArrowLeft' || event.key.toLowerCase() === 'a') { event.preventDefault(); goTo(state.selected - 1); } });
-    $('gallery').addEventListener('pointerdown', (event) => { state.dragX = event.clientX; });
-    $('gallery').addEventListener('pointerup', (event) => { if (state.dragX === null) return; const delta = event.clientX - state.dragX; if (Math.abs(delta) > 40) goTo(state.selected + (delta < 0 ? 1 : -1)); state.dragX = null; });
-    function inspectExhibit() { const exhibit = state.exhibits[state.selected]; if (!exhibit) return; const sourceChunks = exhibit.source[1]; const chunk = sourceChunks[0]; if (chunk) inspectChunk(chunk.chunk_id); else { $('inspectorBody').textContent = 'This gallery is ready for source artifacts. Add a permitted source to grow the collection.'; $('workbench').scrollIntoView({behavior:'smooth'}); } }
+    function renderExhibits() {
+      const track = $('exhibitTrack');
+      track.innerHTML = state.exhibits.map((exhibit, index) => {
+        const [code, sourceChunks] = exhibit.source;
+        return `<button class="exhibit" tabindex="-1" data-index="${index}">${escapeHtml(exhibit.title)} (${escapeHtml(sourceChunks.length ? `${sourceChunks.length} passages · ${code}` : 'A connected space for your team\'s knowledge')})</button>`;
+      }).join('');
+      track.querySelectorAll('.exhibit').forEach((button) => button.addEventListener('click', () => {
+        const index = Number(button.dataset.index);
+        if (index !== state.selected) goTo(index); else inspectExhibit();
+      }));
+      syncHudReadout();
+    }
+    function goTo(index) {
+      const totalStops = getTotalStops();
+      const maxDepth = getMaxDepth();
+      const wrapped = ((index % totalStops) + totalStops) % totalStops;
+      state.virtualStop = wrapped;
+      if (state.exhibits.length) state.selected = clamp(wrapped, 0, state.exhibits.length - 1);
+      cam.targetZ = -(wrapped / Math.max(1, totalStops - 1)) * maxDepth;
+      cam.targetX = 0;
+      syncHudReadout();
+    }
+    $('prevExhibit').addEventListener('click', () => goTo(state.virtualStop - 1));
+    $('nextExhibit').addEventListener('click', () => goTo(state.virtualStop + 1));
+    $('autoFlight').addEventListener('click', () => {
+      if (state.auto) {
+        clearInterval(state.auto);
+        state.auto = null;
+        $('autoFlight').textContent = '▷';
+        $('autoFlight').setAttribute('aria-label', 'Start guided flight');
+      } else {
+        state.auto = setInterval(() => goTo(state.virtualStop + 1), 3600);
+        $('autoFlight').textContent = 'Ⅱ';
+        $('autoFlight').setAttribute('aria-label', 'Pause guided flight');
+      }
+    });
+    function inspectExhibit() {
+      const exhibit = state.exhibits[state.selected];
+      if (!exhibit) {
+        $('inspectorBody').textContent = 'This gallery is ready for source artifacts. Add a permitted source to grow the collection.';
+        $('workbench').scrollIntoView({ behavior: 'smooth' });
+        return;
+      }
+      const chunk = exhibit.chunk || exhibit.source[1]?.[0];
+      if (chunk) inspectChunk(chunk.chunk_id);
+      else {
+        $('inspectorBody').textContent = 'This gallery is ready for source artifacts. Add a permitted source to grow the collection.';
+        $('workbench').scrollIntoView({ behavior: 'smooth' });
+      }
+    }
     $('inspectExhibit').addEventListener('click', inspectExhibit);
+
+    (function initCorridor3D() {
+      const gallery = $('gallery');
+      const canvas = $('corridorCanvas');
+      if (!gallery || !canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const observer = new IntersectionObserver((entries) => {
+        cam.museumInView = entries.some((entry) => entry.isIntersecting && entry.intersectionRatio > 0.15);
+      }, { threshold: [0, 0.15, 0.4] });
+      observer.observe($('museum'));
+
+      function resizeCanvas() {
+        const rect = gallery.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = Math.max(300, Math.round(rect.width * dpr));
+        const h = Math.max(240, Math.round(rect.height * dpr));
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+      }
+      resizeCanvas();
+      window.addEventListener('resize', resizeCanvas);
+
+      function toCamera(wx, wy, wz) {
+        const dx = wx - cam.x;
+        const dy = wy - cam.y;
+        const dz = wz - cam.z;
+        const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+        const rx = dx * cy - dz * sy;
+        const rz0 = dx * sy + dz * cy;
+        const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+        const ry = dy * cp - rz0 * sp;
+        const rz = dy * sp + rz0 * cp;
+        return { rx, ry, rz };
+      }
+
+      function projectPoint(wx, wy, wz, cw, ch) {
+        const p = toCamera(wx, wy, wz);
+        if (p.rz > -0.35) return null;
+        const invZ = 1 / -p.rz;
+        const focal = ch * 0.88;
+        return { x: cw * 0.5 + p.rx * focal * invZ, y: ch * 0.5 - p.ry * focal * invZ, dist: -p.rz, scale: focal * invZ };
+      }
+
+      function drawSegment3D(ax, ay, az, bx, by, bz, cw, ch) {
+        const a = toCamera(ax, ay, az);
+        const b = toCamera(bx, by, bz);
+        const zNear = -0.4;
+        if (a.rz > zNear && b.rz > zNear) return;
+        let p1 = a, p2 = b;
+        if (p1.rz > zNear) {
+          const t = (zNear - p1.rz) / (p2.rz - p1.rz);
+          p1 = { rx: p1.rx + (p2.rx - p1.rx) * t, ry: p1.ry + (p2.ry - p1.ry) * t, rz: zNear };
+        } else if (p2.rz > zNear) {
+          const t = (zNear - p2.rz) / (p1.rz - p2.rz);
+          p2 = { rx: p2.rx + (p1.rx - p2.rx) * t, ry: p2.ry + (p1.ry - p2.ry) * t, rz: zNear };
+        }
+        const focal = ch * 0.88;
+        const x1 = cw * 0.5 + (p1.rx * focal) / -p1.rz;
+        const y1 = ch * 0.5 - (p1.ry * focal) / -p1.rz;
+        const x2 = cw * 0.5 + (p2.rx * focal) / -p2.rz;
+        const y2 = ch * 0.5 - (p2.ry * focal) / -p2.rz;
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+      }
+
+      function strokeWireframe(drawFn, color, baseAlpha) {
+        ctx.beginPath();
+        drawFn();
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = baseAlpha;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+
+      function pointInPoly(px, py, pts) {
+        let inside = false;
+        for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+          const xi = pts[i].x, yi = pts[i].y, xj = pts[j].x, yj = pts[j].y;
+          if (((yi > py) !== (yj > py)) && (px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-9) + xi)) inside = !inside;
+        }
+        return inside;
+      }
+
+      function drawFrame3D(exhibit, idx, cw, ch) {
+        const z = -10 - idx * SEGMENT_DEPTH;
+        const slot = idx % 4;
+        const fw = 4.2, fh = 2.6;
+        let corners;
+        if (slot === 0) {
+          const x = -5.7;
+          corners = [[x, fh / 2, z + fw / 2], [x, fh / 2, z - fw / 2], [x, -fh / 2, z - fw / 2], [x, -fh / 2, z + fw / 2]];
+        } else if (slot === 1) {
+          const x = 5.7;
+          corners = [[x, fh / 2, z - fw / 2], [x, fh / 2, z + fw / 2], [x, -fh / 2, z + fw / 2], [x, -fh / 2, z - fw / 2]];
+        } else if (slot === 2) {
+          const y = 3.2;
+          corners = [[-fw / 2, y, z + fh / 2], [fw / 2, y, z + fh / 2], [fw / 2, y, z - fh / 2], [-fw / 2, y, z - fh / 2]];
+        } else {
+          const y = -3.1;
+          corners = [[-fw / 2, y, z - fh / 2], [fw / 2, y, z - fh / 2], [fw / 2, y, z + fh / 2], [-fw / 2, y, z + fh / 2]];
+        }
+        const projected = corners.map((c) => projectPoint(c[0], c[1], c[2], cw, ch));
+        if (projected.some((p) => !p)) return;
+        const avgDist = projected.reduce((s, p) => s + p.dist, 0) / 4;
+        if (avgDist > 110) return;
+        const fog = Math.exp(-avgDist * 0.018);
+        const active = idx === state.selected || idx === cam.hoverId;
+
+        ctx.save();
+        ctx.globalAlpha = clamp(fog * (active ? 0.96 : 0.78), 0.08, 1);
+        ctx.beginPath();
+        ctx.moveTo(projected[0].x, projected[0].y);
+        for (let k = 1; k < 4; k++) ctx.lineTo(projected[k].x, projected[k].y);
+        ctx.closePath();
+        ctx.fillStyle = active ? '#1b2829' : '#131b1d';
+        ctx.fill();
+        ctx.lineWidth = active ? 2 : 1.1;
+        ctx.strokeStyle = active ? '#d7ad72' : 'rgba(169,200,179,0.45)';
+        ctx.stroke();
+
+        const cx = projected.reduce((s, p) => s + p.x, 0) / 4;
+        const cy = projected.reduce((s, p) => s + p.y, 0) / 4;
+        const pxW = Math.hypot(projected[1].x - projected[0].x, projected[1].y - projected[0].y);
+        if (pxW > 46) {
+          ctx.fillStyle = '#d7ad72';
+          ctx.font = `${clamp(pxW * 0.065, 9, 14)}px "DM Mono", monospace`;
+          ctx.textAlign = 'center';
+          ctx.fillText(exhibit.eyebrow.slice(0, 22).toUpperCase(), cx, cy - pxW * 0.14);
+          ctx.fillStyle = '#ece8dc';
+          ctx.font = `${clamp(pxW * 0.1, 11, 22)}px Georgia, serif`;
+          const label = exhibit.title.length > 26 ? exhibit.title.slice(0, 24) + '…' : exhibit.title;
+          ctx.fillText(label, cx, cy + 4);
+        }
+        ctx.restore();
+        cam.hitBoxes.push({ idx, pts: projected, dist: avgDist });
+      }
+
+      let lastTime = performance.now();
+      function tick(now) {
+        const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+        lastTime = now;
+
+        const maxDepth = getMaxDepth();
+        const isTyping = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName || '');
+        if (!isTyping && (cam.museumInView || document.activeElement === gallery)) {
+          const zSpeed = 28 * dt;
+          const xSpeed = 7.5 * dt;
+          if (cam.keys.w || cam.keys.arrowup) cam.targetZ -= zSpeed;
+          if (cam.keys.s || cam.keys.arrowdown) cam.targetZ += zSpeed;
+          if (cam.keys.a) cam.targetX -= xSpeed;
+          if (cam.keys.d) cam.targetX += xSpeed;
+          cam.targetZ = clamp(cam.targetZ, -maxDepth, 0);
+          cam.targetX = clamp(cam.targetX, -3.2, 3.2);
+          if (cam.keys.w || cam.keys.s || cam.keys.arrowup || cam.keys.arrowdown) syncHudReadout();
+        }
+
+        // Smooth camera glide interpolation — never freeze even when prefers-reduced-motion is set or exhibits is empty
+        const factor = 1 - Math.exp(-8.5 * dt);
+        cam.x += (cam.targetX - cam.x) * factor;
+        cam.y += (cam.targetY - cam.y) * factor;
+        cam.z += (cam.targetZ - cam.z) * factor;
+        cam.yaw += (cam.targetYaw - cam.yaw) * factor;
+        cam.pitch += (cam.targetPitch - cam.pitch) * factor;
+
+        const cw = canvas.width;
+        const ch = canvas.height;
+        ctx.clearRect(0, 0, cw, ch);
+
+        const bg = ctx.createRadialGradient(cw * 0.5, ch * 0.48, 8, cw * 0.5, ch * 0.5, Math.max(cw, ch) * 0.7);
+        bg.addColorStop(0, '#1c2a2c');
+        bg.addColorStop(0.55, '#12191c');
+        bg.addColorStop(1, '#090d0f');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, cw, ch);
+
+        const W = 12.6, H = 7.2;
+        const segCount = getSegmentCount();
+        ctx.lineWidth = Math.max(1, (window.devicePixelRatio || 1) * 0.85);
+
+        for (let seg = 0; seg < segCount; seg++) {
+          const z0 = -seg * SEGMENT_DEPTH;
+          const z1 = -(seg + 1) * SEGMENT_DEPTH;
+          const zMid = (z0 + z1) * 0.5;
+          const segDist = Math.abs(zMid - cam.z);
+          if (segDist > 155) continue;
+          const fog = Math.exp(-segDist * 0.016);
+
+          // Left wall + Right wall + Ceiling grid + Floor grid per modular corridor segment
+          strokeWireframe(() => {
+            drawSegment3D(-W / 2, -H / 2, z0, -W / 2, -H / 2, z1, cw, ch);
+            drawSegment3D(-W / 2, 0, z0, -W / 2, 0, z1, cw, ch);
+            drawSegment3D(-W / 2, H / 2, z0, -W / 2, H / 2, z1, cw, ch);
+            drawSegment3D(-W / 2, -H / 2, zMid, -W / 2, H / 2, zMid, cw, ch);
+            drawSegment3D(W / 2, -H / 2, z0, W / 2, -H / 2, z1, cw, ch);
+            drawSegment3D(W / 2, 0, z0, W / 2, 0, z1, cw, ch);
+            drawSegment3D(W / 2, H / 2, z0, W / 2, H / 2, z1, cw, ch);
+            drawSegment3D(W / 2, -H / 2, zMid, W / 2, H / 2, zMid, cw, ch);
+            for (const cxRail of [-W / 3, 0, W / 3]) drawSegment3D(cxRail, H / 2, z0, cxRail, H / 2, z1, cw, ch);
+            drawSegment3D(-W / 2, H / 2, zMid, W / 2, H / 2, zMid, cw, ch);
+            for (const fxRail of [-W / 3, -W / 6, 0, W / 6, W / 3]) drawSegment3D(fxRail, -H / 2, z0, fxRail, -H / 2, z1, cw, ch);
+            drawSegment3D(-W / 2, -H / 2, zMid, W / 2, -H / 2, zMid, cw, ch);
+            drawSegment3D(-W / 2, -H / 2, z1, W / 2, -H / 2, z1, cw, ch);
+            drawSegment3D(-W / 2, H / 2, z1, W / 2, H / 2, z1, cw, ch);
+            drawSegment3D(-W / 2, -H / 2, z1, -W / 2, H / 2, z1, cw, ch);
+            drawSegment3D(W / 2, -H / 2, z1, W / 2, H / 2, z1, cw, ch);
+          }, 'rgba(169,200,179,0.85)', clamp(fog * 0.42, 0.03, 0.46));
+
+          strokeWireframe(() => {
+            drawSegment3D(0, -H / 2 + 0.02, z0 - 2, 0, -H / 2 + 0.02, z1 + 2, cw, ch);
+          }, '#d7ad72', clamp(fog * 0.65, 0.05, 0.72));
+        }
+
+        cam.hitBoxes = [];
+        state.exhibits.forEach((exhibit, idx) => drawFrame3D(exhibit, idx, cw, ch));
+
+        window.requestAnimationFrame(tick);
+      }
+
+      gallery.addEventListener('pointerdown', (event) => {
+        cam.dragging = true;
+        cam.dragMoved = false;
+        cam.lastClientX = event.clientX;
+        cam.lastClientY = event.clientY;
+        gallery.setPointerCapture?.(event.pointerId);
+        gallery.focus({ preventScroll: true });
+      });
+
+      gallery.addEventListener('pointermove', (event) => {
+        const rect = canvas.getBoundingClientRect();
+        const dprX = canvas.width / Math.max(1, rect.width);
+        const dprY = canvas.height / Math.max(1, rect.height);
+        const px = (event.clientX - rect.left) * dprX;
+        const py = (event.clientY - rect.top) * dprY;
+
+        if (cam.dragging) {
+          const dx = event.clientX - cam.lastClientX;
+          const dy = event.clientY - cam.lastClientY;
+          if (Math.abs(dx) > 2 || Math.abs(dy) > 2) cam.dragMoved = true;
+          cam.lastClientX = event.clientX;
+          cam.lastClientY = event.clientY;
+          cam.targetYaw = clamp(cam.targetYaw + dx * 0.0022, -0.35, 0.35);
+          cam.targetZ = clamp(cam.targetZ - dy * 0.16, -getMaxDepth(), 0);
+          syncHudReadout();
+          return;
+        }
+
+        const hit = cam.hitBoxes.find((box) => pointInPoly(px, py, box.pts));
+        cam.hoverId = hit ? hit.idx : -1;
+        gallery.style.cursor = hit ? 'pointer' : 'grab';
+      });
+
+      gallery.addEventListener('pointerup', (event) => {
+        if (!cam.dragging) return;
+        cam.dragging = false;
+        if (!cam.dragMoved) {
+          const rect = canvas.getBoundingClientRect();
+          const px = (event.clientX - rect.left) * (canvas.width / Math.max(1, rect.width));
+          const py = (event.clientY - rect.top) * (canvas.height / Math.max(1, rect.height));
+          const hit = cam.hitBoxes.find((box) => pointInPoly(px, py, box.pts));
+          if (hit) {
+            if (hit.idx !== state.selected) goTo(hit.idx);
+            else inspectExhibit();
+          }
+        }
+      });
+
+      gallery.addEventListener('pointercancel', () => { cam.dragging = false; });
+
+      gallery.addEventListener('wheel', (event) => {
+        const maxDepth = getMaxDepth();
+        const nextZ = clamp(cam.targetZ - event.deltaY * 0.09, -maxDepth, 0);
+        if (Math.abs(nextZ - cam.targetZ) > 0.01) {
+          event.preventDefault();
+          cam.targetZ = nextZ;
+          syncHudReadout();
+        }
+      }, { passive: false });
+
+      window.addEventListener('keydown', (event) => {
+        const tag = document.activeElement?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        const active = cam.museumInView || document.activeElement === gallery;
+        if (!active) return;
+
+        const key = event.key.toLowerCase();
+        cam.keys[key] = true;
+        if (key === 'arrowleft') {
+          event.preventDefault();
+          goTo(state.virtualStop - 1);
+        } else if (key === 'arrowright') {
+          event.preventDefault();
+          goTo(state.virtualStop + 1);
+        } else if (document.activeElement === gallery && ['arrowup', 'arrowdown', 'w', 's', 'a', 'd'].includes(key)) {
+          event.preventDefault();
+        }
+      });
+
+      window.addEventListener('keyup', (event) => {
+        cam.keys[event.key.toLowerCase()] = false;
+      });
+
+      window.__museumDebug = { cam, getMaxDepth, getTotalStops, getSegmentCount };
+      window.requestAnimationFrame(tick);
+    })();
     function statusLabel(status) { return status === 'approved' ? 'Verified' : status === 'pending' ? 'Needs review' : status === 'flagged' ? 'Flagged' : status; }
     async function loadCollection() {
       try {
@@ -115,7 +520,7 @@ A partial index is built over a subset of a table defined by a WHERE predicate.<
         $('auditSummary').innerHTML = `Checked release v${escapeHtml(data.version)} · <strong>${state.chunks.length}</strong> verified passages · source provenance protected`;
         $('addAccessNotice').className = 'alert ' + (state.editor ? 'ok' : ''); $('addAccessNotice').innerHTML = state.editor ? '<strong>Editor access active.</strong> Submissions remain pending until a different teammate reviews them.' : 'Visitor access is read-only. Sign in with an editor passkey to contribute.';
         createExhibits(state.chunks); renderChunks();
-      } catch (error) { $('auditSummary').textContent = 'Collection status unavailable. Please try again.'; }
+      } catch (error) { createExhibits([]); $('auditSummary').textContent = 'Collection status unavailable. Please try again.'; }
     }
     function renderChunks() {
       $('chunksList').innerHTML = state.chunks.map((chunk) => `<article class="chunk-row"><div><strong>${escapeHtml(chunk.section_title)}</strong> <span class="badge">${escapeHtml(statusLabel(chunk.review_status))}</span><div class="subtle">${escapeHtml(chunk.source_code)} · contributed by @${escapeHtml(chunk.submitted_by)}${chunk.reviewed_by ? ` · reviewed by @${escapeHtml(chunk.reviewed_by)}`:''}</div></div><div class="answer-actions"><button class="text-button" onclick="inspectChunk(${Number(chunk.chunk_id)})">Inspect</button>${state.editor ? `<button class="text-button" onclick="setStatus(${Number(chunk.chunk_id)},'approved')">Approve</button><button class="text-button" onclick="setStatus(${Number(chunk.chunk_id)},'flagged')">Flag</button>`:''}</div></article>`).join('') || '<p class="subtle">No approved artifacts yet.</p>';

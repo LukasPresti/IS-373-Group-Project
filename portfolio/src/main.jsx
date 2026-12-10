@@ -1,965 +1,615 @@
-import React, {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Canvas, useFrame } from '@react-three/fiber';
-import * as THREE from 'three';
-import { createKnowledgeService, useKnowledgeBase } from './knowledgeBase.js';
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import Lenis from 'lenis';
+import ScrollyNav from './components/ScrollyNav.jsx';
+import Stage01Hero from './components/Stage01Hero.jsx';
+import Stage02AIChat from './components/Stage02AIChat.jsx';
+import Stage03Museum from './components/Stage03Museum.jsx';
+import AddKnowledgeModal from './components/AddKnowledgeModal.jsx';
+import {
+  fetchCollection,
+  loadLocalQA,
+  saveLocalQA,
+} from './scrollyStore.js';
 import './style.css';
 
-const KnowledgeContext = createContext(null);
-const useKnowledge = () => useContext(KnowledgeContext);
-const SPACING = 18;
+gsap.registerPlugin(ScrollTrigger);
+
+const STAGE_PROGRESS_TARGETS = {
+  home: 0,
+  chat: 0.22,
+  museum: 0.48,
+};
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-const safeText = (value, limit = 80) =>
-  String(value || '').replace(/\s+/g, ' ').slice(0, limit);
 
-function wrapText(ctx, text, maxWidth, maxLines) {
-  const words = String(text || '').split(/\s+/);
-  const lines = [];
-  let line = '';
-
-  for (const word of words) {
-    const next = line ? `${line} ${word}` : word;
-
-    if (ctx.measureText(next).width > maxWidth && line) {
-      lines.push(line);
-      line = word;
-    } else {
-      line = next;
-    }
-  }
-
-  if (line) lines.push(line);
-
-  if (lines.length > maxLines) {
-    lines.length = maxLines;
-    lines[maxLines - 1] = lines[maxLines - 1].replace(/[.,;:]?$/, '…');
-  }
-
-  return lines;
-}
-
-function makeTunnel(width, height, length) {
-  const vertices = [];
-  const add = (a, b) => vertices.push(...a, ...b);
-  const divisionsX = 12;
-  const divisionsY = 8;
-  const divisionsZ = Math.max(12, Math.ceil(length / 3));
-
-  for (let i = 0; i <= divisionsX; i += 1) {
-    const x = -width / 2 + (width * i) / divisionsX;
-    add([x, -height / 2, 0], [x, height / 2, 0]);
-    add([x, -height / 2, 0], [x, -height / 2, -length]);
-    add([x, height / 2, 0], [x, height / 2, -length]);
-  }
-
-  for (let i = 0; i <= divisionsY; i += 1) {
-    const y = -height / 2 + (height * i) / divisionsY;
-    add([-width / 2, y, 0], [width / 2, y, 0]);
-    add([-width / 2, y, 0], [-width / 2, y, -length]);
-    add([width / 2, y, 0], [width / 2, y, -length]);
-  }
-
-  for (let i = 0; i <= divisionsZ; i += 1) {
-    const z = (-length * i) / divisionsZ;
-    add([-width / 2, -height / 2, z], [width / 2, -height / 2, z]);
-    add([-width / 2, height / 2, z], [width / 2, height / 2, z]);
-    add([-width / 2, -height / 2, z], [-width / 2, height / 2, z]);
-    add([width / 2, -height / 2, z], [width / 2, height / 2, z]);
-  }
-
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute(
-    'position',
-    new THREE.Float32BufferAttribute(vertices, 3),
-  );
-  return geometry;
-}
-
-function makeCardTexture(entry, index) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 768;
-  canvas.height = 512;
-
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return new THREE.CanvasTexture(canvas);
-
-  ctx.fillStyle = '#091011';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.strokeStyle = '#00e9d0';
-  ctx.globalAlpha = 0.25;
-  ctx.lineWidth = 2;
-
-  for (let x = 20; x < canvas.width; x += 32) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, canvas.height);
-    ctx.stroke();
-  }
-
-  for (let y = 16; y < canvas.height; y += 32) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(canvas.width, y);
-    ctx.stroke();
-  }
-
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = '#00e9d0';
-  ctx.font = '500 22px monospace';
-  ctx.fillText(`NODE // ${String(index + 1).padStart(2, '0')}`, 42, 58);
-
-  ctx.fillStyle = '#a8b7b3';
-  ctx.font = '18px monospace';
-  ctx.fillText(safeText(entry.category || 'KNOWLEDGE', 42).toUpperCase(), 42, 92);
-
-  ctx.strokeStyle = '#ffffff55';
-  ctx.beginPath();
-  ctx.moveTo(42, 118);
-  ctx.lineTo(726, 118);
-  ctx.stroke();
-
-  ctx.fillStyle = '#f2f6f5';
-  ctx.font = 'bold 31px sans-serif';
-  wrapText(ctx, entry.question, 680, 3).forEach((line, i) => {
-    ctx.fillText(line, 42, 177 + i * 41);
-  });
-
-  ctx.fillStyle = '#aab8b5';
-  ctx.font = '19px sans-serif';
-  wrapText(ctx, entry.answer, 670, 4).forEach((line, i) => {
-    ctx.fillText(line, 42, 330 + i * 32);
-  });
-
-  ctx.fillStyle = '#00e9d0';
-  ctx.font = '16px monospace';
-  ctx.fillText(
-    `${Math.round((entry.confidenceScore || 0.8) * 100)}% EVIDENCE MATCH`,
-    42,
-    473,
-  );
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
-  return texture;
-}
-
-function EntryFrame({ entry, index, select, narrow }) {
-  const group = useRef(null);
-  const [hover, setHover] = useState(false);
-  const texture = useMemo(() => makeCardTexture(entry, index), [entry, index]);
-
-  useEffect(() => () => texture.dispose(), [texture]);
-
-  const surface = ['left', 'right', 'ceiling', 'floor'][index % 4];
-  const z = -8 - index * SPACING;
-  const width = narrow ? 3.3 : 4.1;
-  const height = 2.75;
-
-  let position = [-5.7, 0.05 + (index % 2) * 0.5, z];
-  let rotation = [0, Math.PI / 2, 0];
-
-  if (surface === 'right') {
-    position = [5.7, 0.05 + (index % 2) * 0.5, z];
-    rotation = [0, -Math.PI / 2, 0];
-  } else if (surface === 'ceiling') {
-    position = [0, 3.35, z];
-    rotation = [Math.PI / 2, 0, index % 2 ? 0.08 : -0.08];
-  } else if (surface === 'floor') {
-    position = [0, -3.35, z];
-    rotation = [-Math.PI / 2, 0, index % 2 ? -0.06 : 0.06];
-  }
-
-  useFrame((state, delta) => {
-    if (!group.current) return;
-    group.current.position.z = THREE.MathUtils.damp(
-      group.current.position.z,
-      z +
-        (hover ? 0.2 : 0) +
-        Math.sin(state.clock.elapsedTime * 0.7 + index) * 0.018,
-      6,
-      delta,
-    );
-  });
-
-  return (
-    <group
-      ref={group}
-      position={position}
-      rotation={rotation}
-      onPointerOver={(event) => {
-        event.stopPropagation();
-        setHover(true);
-        document.body.style.cursor = 'pointer';
-      }}
-      onPointerOut={() => {
-        setHover(false);
-        document.body.style.cursor = 'auto';
-      }}
-      onClick={(event) => {
-        event.stopPropagation();
-        select(entry);
-      }}
-    >
-      <mesh>
-        <planeGeometry args={[width, height]} />
-        <meshBasicMaterial map={texture} side={THREE.DoubleSide} />
-      </mesh>
-      <lineSegments>
-        <edgesGeometry
-          args={[new THREE.PlaneGeometry(width + 0.05, height + 0.05)]}
-        />
-        <lineBasicMaterial
-          color={hover ? '#ffffff' : '#00e9d0'}
-          transparent
-          opacity={hover ? 1 : 0.82}
-        />
-      </lineSegments>
-    </group>
-  );
-}
-
-/*
- * useFrame is an animation hook: its callback receives the R3F state.
- * Do not call React hooks from inside that callback.
- */
-function CameraRig({ depth, paused, selected, mouse, narrow, entries }) {
-  const selectedIndex = selected
-    ? entries.findIndex((entry) => entry.id === selected.id)
-    : -1;
-
-  useFrame((state, delta) => {
-    const targetZ =
-      paused && selectedIndex >= 0
-        ? -8 - selectedIndex * SPACING + 7
-        : -depth;
-
-    state.camera.position.x = THREE.MathUtils.damp(
-      state.camera.position.x,
-      mouse.x * 0.16,
-      3,
-      delta,
-    );
-    state.camera.position.y = THREE.MathUtils.damp(
-      state.camera.position.y,
-      mouse.y * 0.1,
-      3,
-      delta,
-    );
-    state.camera.position.z = THREE.MathUtils.damp(
-      state.camera.position.z,
-      targetZ,
-      paused ? 2 : 4,
-      delta,
-    );
-    state.camera.rotation.y = THREE.MathUtils.damp(
-      state.camera.rotation.y,
-      -mouse.x * 0.016,
-      3,
-      delta,
-    );
-    state.camera.rotation.x = THREE.MathUtils.damp(
-      state.camera.rotation.x,
-      mouse.y * 0.012,
-      3,
-      delta,
-    );
-    state.camera.fov = THREE.MathUtils.damp(
-      state.camera.fov,
-      narrow ? 72 : 60,
-      3,
-      delta,
-    );
-    state.camera.updateProjectionMatrix();
-  });
-
-  return null;
-}
-
-function CorridorScene({
-  entries,
-  depth,
-  paused,
-  selected,
-  select,
-  mouse,
-  narrow,
+function EditorAccessDrawer({
+  open,
+  close,
+  apiKey,
+  setApiKey,
+  reviewerHandle,
+  setReviewerHandle,
+  onUnlock,
+  authStatus,
 }) {
-  const length = Math.max(80, (entries.length + 2) * SPACING);
-  const geometry = useMemo(
-    () => makeTunnel(narrow ? 11 : 13, 7.4, length),
-    [narrow, length],
-  );
-
-  useEffect(() => () => geometry.dispose(), [geometry]);
+  if (!open) return null;
 
   return (
-    <Canvas
-      dpr={[1, 1.5]}
-      camera={{ position: [0, 0, 0], fov: 60, near: 0.1, far: length + 30 }}
-      gl={{
-        antialias: true,
-        powerPreference: 'high-performance',
-        alpha: false,
-      }}
-    >
-      <color attach="background" args={['#050505']} />
-      <fogExp2 attach="fog" args={['#050505', 0.018]} />
-      <CameraRig
-        depth={depth}
-        paused={paused}
-        selected={selected}
-        mouse={mouse}
-        narrow={narrow}
-        entries={entries}
-      />
-      <lineSegments geometry={geometry} position={[0, 0, -length / 2]}>
-        <lineBasicMaterial color="#d9f6f3" transparent opacity={0.21} />
-      </lineSegments>
-      {entries.map((entry, index) => (
-        <EntryFrame
-          key={entry.id}
-          entry={entry}
-          index={index}
-          select={select}
-          narrow={narrow}
-        />
-      ))}
-    </Canvas>
-  );
-}
-
-function AddEntryModal({ close, added }) {
-  const { addEntry } = useKnowledge();
-  const [error, setError] = useState('');
-
-  const submit = async (event) => {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const result = await addEntry({
-      question: data.get('question'),
-      answer: data.get('answer'),
-      category: data.get('category'),
-      sourceCitation: data.get('sourceCitation'),
-    });
-
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-
-    added(result.entry);
-    close();
-  };
-
-  return (
-    <div
-      className="overlay"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) close();
-      }}
-    >
-      <section
-        className="dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="add-title"
-      >
-        <button className="x-button" onClick={close} aria-label="Close">
-          ×
-        </button>
-        <div className="eyebrow">LOCAL KNOWLEDGE STORE · THIS DEVICE</div>
-        <h2 id="add-title">Index a new node.</h2>
-        <p className="dialog-note">
-          Add an artifact to this browser’s archive. Entries are saved in local
-          storage and immediately searchable.
-        </p>
-        <form onSubmit={submit}>
-          <label>
-            Question
-            <input
-              name="question"
-              required
-              minLength="8"
-              maxLength="240"
-              autoFocus
-              placeholder="What should the archive know?"
-            />
-          </label>
-          <label>
-            Answer
-            <textarea
-              name="answer"
-              required
-              minLength="12"
-              maxLength="6000"
-              rows="5"
-              placeholder="Write a grounded, useful answer…"
-            />
-          </label>
-          <div className="form-two">
-            <label>
-              Category / tag
-              <input name="category" required maxLength="50" placeholder="e.g. Retrieval" />
-            </label>
-            <label>
-              Source reference
-              <input
-                name="sourceCitation"
-                required
-                maxLength="500"
-                placeholder="URL, book, file, or section"
-              />
-            </label>
-          </div>
-          {error && <p className="form-error" role="alert">{error}</p>}
-          <button className="action-button" type="submit">
-            + ADD TO DATABASE
-          </button>
-        </form>
-      </section>
-    </div>
-  );
-}
-
-function EntryInspector({ entry, close, followUp }) {
-  if (!entry) return null;
-
-  const sourceIsUrl = /^https?:\/\//i.test(entry.sourceCitation || '');
-
-  return (
-    <div
-      className="overlay"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) close();
-      }}
-    >
-      <section
-        className="dialog inspector"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="entry-title"
-      >
-        <button className="x-button" onClick={close} aria-label="Close entry">
-          ×
-        </button>
-        <div className="eyebrow">
-          NODE // {entry.indexLabel} · {safeText(entry.category).toUpperCase()}
-        </div>
-        <h2 id="entry-title">{entry.question}</h2>
-        <p className="entry-answer">{entry.answer}</p>
-        <div className="entry-meta">
-          <span>
-            CONFIDENCE <strong>{Math.round((entry.confidenceScore || 0.8) * 100)}%</strong>
-          </span>
-          <span>
-            CREATED <strong>{new Date(entry.createdAt).toLocaleDateString()}</strong>
-          </span>
-        </div>
-        <div className="citation">
-          SOURCE{' '}
-          {sourceIsUrl ? (
-            <a href={entry.sourceCitation} target="_blank" rel="noreferrer">
-              {entry.sourceCitation}
-            </a>
-          ) : (
-            <span>{entry.sourceCitation}</span>
-          )}
-        </div>
-        <button className="action-button" onClick={() => followUp(entry)}>
-          ASK FOLLOW-UP IN RAG
-        </button>
-      </section>
-    </div>
-  );
-}
-
-function IndexView({ close, select }) {
-  const { entries } = useKnowledge();
-  const [filter, setFilter] = useState('');
-
-  const visible = entries.filter((entry) =>
-    `${entry.question} ${entry.answer} ${entry.category}`
-      .toLowerCase()
-      .includes(filter.toLowerCase()),
-  );
-
-  return (
-    <div className="overlay index-overlay">
-      <section
-        className="index-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="index-heading"
-      >
-        <header>
-          <div>
-            <div className="eyebrow">ACCESSIBLE ARCHIVE DIRECTORY</div>
-            <h2 id="index-heading">Knowledge index</h2>
-          </div>
-          <button className="x-button" onClick={close} aria-label="Close index">
-            ×
-          </button>
-        </header>
-        <label className="index-search">
-          Filter entries
-          <input
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-            placeholder="Search question, answer, category…"
-          />
-        </label>
-        <div className="index-table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>NODE</th>
-                <th>QUESTION / ANSWER</th>
-                <th>CATEGORY</th>
-                <th>SOURCE</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map((entry) => (
-                <tr key={entry.id}>
-                  <td>{entry.indexLabel}</td>
-                  <td>
-                    <strong>{entry.question}</strong>
-                    <p>{safeText(entry.answer, 180)}</p>
-                  </td>
-                  <td>{entry.category}</td>
-                  <td>{safeText(entry.sourceCitation, 54)}</td>
-                  <td>
-                    <button
-                      className="text-action"
-                      onClick={() => {
-                        close();
-                        select(entry);
-                      }}
-                    >
-                      INSPECT
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {visible.length === 0 && <p className="empty">No entries match this filter.</p>}
-        </div>
-      </section>
-    </div>
-  );
-}
-
-function Hero({ query, setQuery, search, results, busy, onAdd, scrollToGallery }) {
-  const { entries } = useKnowledge();
-  const chips = [
-    'How does approximate search work?',
-    'What happens when evidence is missing?',
-    'How are source passages reviewed?',
-  ];
-
-  return (
-    <section className="rag-hero" id="rag-search">
-      <div className="hero-grid" aria-hidden="true" />
-      <header className="hero-top">
-        <a href="#rag-search" className="wordmark">
-          <span className="brand-mark">A</span> ARCHIVE <span>/</span> RAG KNOWLEDGE MUSEUM
-        </a>
-        <button className="outline-action" onClick={onAdd}>＋ ADD TO DATABASE</button>
-      </header>
-
-      <div className="hero-content">
-        <div className="eyebrow">RETRIEVAL-AUGMENTED KNOWLEDGE · LIVE INDEX</div>
-        <h1>Ask the<br /><em>archive.</em></h1>
-        <p className="hero-description">
-          Find an answer in your team’s knowledge base, then follow its evidence
-          into the gallery.
-        </p>
-        <form
-          className="search-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            search(query);
-          }}
+    <div className="fixed right-[5vw] top-20 z-50 w-[min(370px,90vw)] p-6 bg-[#e8e4d8] text-[#202728] border border-[#c9c4b8] shadow-2xl">
+      <div className="flex items-start justify-between">
+        <h3 className="font-serif text-2xl">Editor access</h3>
+        <button
+          type="button"
+          onClick={close}
+          aria-label="Close editor drawer"
+          className="text-lg px-2 cursor-pointer"
         >
-          <span className="search-glyph">⌕</span>
-          <input
-            id="rag-input"
-            aria-label="Ask a question"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              if (event.target.value.length > 2) search(event.target.value, true);
-            }}
-            placeholder="Ask a question about your knowledge base…"
-          />
-          <button disabled={busy} type="submit">
-            {busy ? 'SEARCHING…' : 'RETRIEVE ↗'}
-          </button>
-        </form>
-
-        <div className="suggestions">
-          <span>TRY</span>
-          {chips.map((chip) => (
-            <button key={chip} onClick={() => { setQuery(chip); search(chip); }}>
-              {chip}
-            </button>
-          ))}
-        </div>
-
-        <div className="node-count">
-          <span className="live-dot" /> DATABASE NODES: <strong>{entries.length} INDEXED</strong>
-          <span className="store-note">· LOCAL + APPROVED SOURCES</span>
-        </div>
-
-        {results.length > 0 && (
-          <div className="rag-results" aria-live="polite">
-            <div className="result-heading">
-              <span>RETRIEVED EVIDENCE</span>
-              <span>{results.length} MATCHES</span>
-            </div>
-            {results.slice(0, 3).map((result) => (
-              <button
-                className="result-row"
-                key={result.entry.id}
-                onClick={() => document.dispatchEvent(
-                  new CustomEvent('inspect-entry', { detail: result.entry }),
-                )}
-              >
-                <span className="result-score">{Math.round(result.score * 100)}%</span>
-                <span>
-                  <strong>{result.entry.question}</strong>
-                  <small>{result.entry.category} · {result.entry.sourceCitation}</small>
-                </span>
-                <span>↗</span>
-              </button>
-            ))}
-            <p className="synthesized">
-              <b>ARCHIVE RESPONSE</b><br />{results[0].entry.answer}
-            </p>
-          </div>
-        )}
-
-        {query.trim().length > 2 && !busy && results.length === 0 && (
-          <p className="no-results">
-            No matching evidence in this collection. Add knowledge or try another query.
-          </p>
-        )}
+          ×
+        </button>
       </div>
+      <p className="mt-1 mb-4 text-xs text-[#6b716d]">
+        Enter your editorial passkey to verify server contributor & reviewer roles.
+      </p>
 
-      <button className="scroll-cue" onClick={scrollToGallery}>
-        SCROLL TO ENTER ARCHIVE <span>↓</span>
+      <label className="block mb-1 font-mono text-[9px] uppercase tracking-[0.12em] text-[#515a56]">
+        Editor passkey
+      </label>
+      <input
+        type="password"
+        value={apiKey}
+        onChange={(e) => setApiKey(e.target.value)}
+        placeholder="Enter passkey"
+        className="w-full p-2.5 mb-3 border border-[#cbc7bc] bg-[#fbfaf6] text-sm"
+      />
+
+      <label className="block mb-1 font-mono text-[9px] uppercase tracking-[0.12em] text-[#515a56]">
+        Reviewer handle
+      </label>
+      <input
+        value={reviewerHandle}
+        onChange={(e) => setReviewerHandle(e.target.value)}
+        className="w-full p-2.5 mb-4 border border-[#cbc7bc] bg-[#fbfaf6] text-sm"
+      />
+
+      <button
+        type="button"
+        onClick={onUnlock}
+        className="w-full py-3 bg-[#d7ad72] border border-[#d7ad72] text-[#182024] font-mono text-[10px] tracking-[0.13em] uppercase cursor-pointer hover:bg-[#e8c89c]"
+      >
+        Unlock collection
       </button>
-      <div className="hero-coordinates">IS-373 · KNOWLEDGE IN MOTION <span>01 / 02</span></div>
-    </section>
-  );
-}
 
-function Gallery({
-  entries,
-  add,
-  select,
-  goBack,
-  setIndex,
-  depth,
-  maxDepth,
-  goToEntry,
-  heroProgress,
-}) {
-  const [mouse, setMouse] = useState({ x: 0, y: 0 });
-  const [narrow, setNarrow] = useState(window.innerWidth < 700);
-
-  useEffect(() => {
-    const move = (event) => setMouse({
-      x: (event.clientX / window.innerWidth - 0.5) * 2,
-      y: (event.clientY / window.innerHeight - 0.5) * 2,
-    });
-    const resize = () => setNarrow(window.innerWidth < 700);
-
-    window.addEventListener('pointermove', move, { passive: true });
-    window.addEventListener('resize', resize);
-    return () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('resize', resize);
-    };
-  }, []);
-
-  return (
-    <section
-      className="gallery-scroll"
-      id="gallery"
-      style={{ '--scroll-length': `${Math.max(260, entries.length * 38)}vh` }}
-    >
-      <div className="gallery-sticky">
-        <div className="canvas-layer">
-          <CorridorScene
-            entries={entries}
-            depth={depth}
-            paused={false}
-            selected={null}
-            select={select}
-            mouse={mouse}
-            narrow={narrow}
-          />
-        </div>
-        <div className="gallery-gradient" />
-        <div className="gallery-title">
-          <div className="eyebrow">02 — THE EXHIBITION</div>
-          <h2>Every answer<br />has a place.</h2>
-        </div>
-        <div className="hud">
-          <button onClick={goBack}>↑ BACK TO RAG SEARCH</button>
-          <button onClick={add}>＋ ADD TO DATABASE</button>
-          <button onClick={setIndex}>2D ARCHIVE INDEX</button>
-        </div>
-        <div className="gallery-instruction">SCROLL TO MOVE · SELECT A NODE TO INSPECT</div>
-        <div className="depth-hud">
-          <small>DEPTH</small>
-          <strong>Z: −{Math.round(depth)}m</strong>
-          <div className="depth-rail">
-            {entries.map((entry, index) => (
-              <button
-                key={entry.id}
-                style={{
-                  top: `${entries.length <= 1 ? 0 : (index / (entries.length - 1)) * 100}%`,
-                }}
-                title={entry.question}
-                aria-label={`Jump to node ${index + 1}: ${entry.question}`}
-                onClick={() => goToEntry(index)}
-              >
-                <span>{String(index + 1).padStart(2, '0')}</span>
-              </button>
-            ))}
-            <i style={{ height: `${maxDepth ? (depth / maxDepth) * 100 : 0}%` }} />
-          </div>
-          <small>−{Math.round(maxDepth)}m</small>
-        </div>
-        <div className="surface-legend">
-          <span>LEFT WALL</span><span>CEILING</span><span>RIGHT WALL</span><span>FLOOR</span>
-        </div>
-        <div className="gallery-dive" style={{ opacity: heroProgress }} />
-      </div>
-    </section>
+      {authStatus && <p className="mt-3 text-xs text-[#3b4240]">{authStatus}</p>}
+    </div>
   );
 }
 
 function App() {
-  const { entries, ready } = useKnowledge();
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState([]);
-  const [busy, setBusy] = useState(false);
-  const [addOpen, setAddOpen] = useState(false);
-  const [selected, setSelected] = useState(null);
-  const [indexOpen, setIndexOpen] = useState(false);
-  const [depth, setDepth] = useState(0);
-  const [toast, setToast] = useState('');
-  const [heroProgress, setHeroProgress] = useState(1);
+  const [collection, setCollection] = useState({
+    version: '0.3.0',
+    editorAccess: false,
+    chunks: [],
+    exhibits: [],
+  });
+  const [localEntries, setLocalEntries] = useState(() => loadLocalQA());
+  const [activeCanvasStage, setActiveCanvasStage] = useState('home');
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [apiKey, setApiKey] = useState('');
+  const [reviewerHandle, setReviewerHandle] = useState('megan');
+  const [authStatus, setAuthStatus] = useState('');
+  const [prefillPrompt, setPrefillPrompt] = useState('');
 
-  const heroRef = useRef(null);
-  const galleryRef = useRef(null);
-  const searchTimer = useRef(0);
-  const maxDepth = Math.max(80, (entries.length + 2) * SPACING);
+  // Mutable animation/scroll refs (zero React re-renders during scroll)
+  const masterProgressRef = useRef(0);
+  const museumScrollRef = useRef(0);
+  const mouseRef = useRef({ x: 0, y: 0 });
+  const reducedMotionRef = useRef(
+    typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+  );
+  const lenisRef = useRef(null);
 
-  const search = useCallback(async (value, instant = false) => {
-    clearTimeout(searchTimer.current);
-    const text = String(value || '').trim();
+  const masterTrackRef = useRef(null);
+  const stage2LayerRef = useRef(null);
+  const stage3LayerRef = useRef(null);
+  const activeStageRef = useRef(null);
+  const entrancePromptRef = useRef(null);
+  const railRefs = useRef([]);
 
-    if (!text) {
-      setResults([]);
-      setBusy(false);
-      return;
+  // Momentum-absorbing Stage 03 entrance latch refs
+  const museumEntranceLockedRef = useRef(false);
+  const latchArmedRef = useRef(true);
+  const lockEnteredAtRef = useRef(0);
+  const lastScrollEventTimeRef = useRef(0);
+  const touchLastYRef = useRef(null);
+
+  // Force initial load strictly at top of Stage 01 (strip any hash, manual scrollRestoration)
+  useLayoutEffect(() => {
+    if ('scrollRestoration' in window.history) {
+      window.history.scrollRestoration = 'manual';
     }
-
-    const execute = async () => {
-      setBusy(true);
-      try {
-        const service = createKnowledgeService();
-        const found = await service.search(text, entries);
-        setResults(found);
-      } catch (error) {
-        console.error('Knowledge search failed:', error);
-        setResults([]);
-      } finally {
-        setBusy(false);
-      }
-    };
-
-    if (instant) {
-      searchTimer.current = window.setTimeout(execute, 170);
-    } else {
-      await execute();
-    }
-  }, [entries]);
-
-  useEffect(() => () => clearTimeout(searchTimer.current), []);
-
-  useEffect(() => {
-    const onScroll = () => {
-      const heroHeight = heroRef.current?.offsetHeight || window.innerHeight;
-      const y = window.scrollY;
-      setHeroProgress(1 - clamp(y / heroHeight, 0, 1));
-
-      const start = galleryRef.current?.offsetTop || heroHeight;
-      const span = Math.max(
-        1,
-        (galleryRef.current?.offsetHeight || window.innerHeight) - window.innerHeight,
+    if (window.location.hash) {
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${window.location.search}`,
       );
-      setDepth(clamp((y - start) / span, 0, 1) * maxDepth);
-    };
-
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', onScroll);
-    return () => {
-      window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('resize', onScroll);
-    };
-  }, [maxDepth]);
-
-  useEffect(() => {
-    const inspect = (event) => setSelected(event.detail);
-    document.addEventListener('inspect-entry', inspect);
-    return () => document.removeEventListener('inspect-entry', inspect);
+    }
+    window.scrollTo(0, 0);
   }, []);
 
-  useEffect(() => {
-    if (!selected && !addOpen && !indexOpen) return undefined;
+  const loadData = useCallback(
+    async (overrideKey) => {
+      const data = await fetchCollection(overrideKey ?? apiKey);
+      setCollection(data);
+      return data;
+    },
+    [apiKey],
+  );
 
-    const onKeyDown = (event) => {
-      if (event.key === 'Escape') {
-        setSelected(null);
-        setAddOpen(false);
-        setIndexOpen(false);
+  useEffect(() => {
+    loadData('');
+  }, [loadData]);
+
+  const getEntranceScrollY = useCallback(() => {
+    const track = masterTrackRef.current;
+    if (!track) return 0;
+    const maxScroll = Math.max(1, track.offsetHeight - window.innerHeight);
+    return Math.round(track.offsetTop + 0.48 * maxScroll);
+  }, []);
+
+  const updateEntrancePrompt = useCallback((visible) => {
+    const el = entrancePromptRef.current;
+    if (!el) return;
+    el.classList.toggle('is-latched', Boolean(visible));
+  }, []);
+
+  const scrollToTrackProgress = useCallback((progressFraction) => {
+    const track = masterTrackRef.current;
+    if (!track) return;
+    const maxScroll = Math.max(1, track.offsetHeight - window.innerHeight);
+    const targetY = track.offsetTop + clamp(progressFraction, 0, 1) * maxScroll;
+
+    if (lenisRef.current && !reducedMotionRef.current) {
+      lenisRef.current.scrollTo(targetY, { duration: 1.0 });
+    } else {
+      window.scrollTo({
+        top: targetY,
+        behavior: reducedMotionRef.current ? 'auto' : 'smooth',
+      });
+    }
+  }, []);
+
+  const releaseEntranceLatch = useCallback(
+    (advanceIntoPortal = false) => {
+      museumEntranceLockedRef.current = false;
+      latchArmedRef.current = false;
+      updateEntrancePrompt(false);
+      if (advanceIntoPortal) {
+        scrollToTrackProgress(0.57);
+      }
+    },
+    [scrollToTrackProgress, updateEntrancePrompt],
+  );
+
+  const jumpToStage = useCallback(
+    (stageId) => {
+      const targetPct = STAGE_PROGRESS_TARGETS[stageId] ?? 0;
+      if (stageId === 'museum') {
+        latchArmedRef.current = true;
+        museumEntranceLockedRef.current = false;
+      } else {
+        museumEntranceLockedRef.current = false;
+        latchArmedRef.current = true;
+        updateEntrancePrompt(false);
+      }
+      scrollToTrackProgress(targetPct);
+    },
+    [scrollToTrackProgress, updateEntrancePrompt],
+  );
+
+  const scrollToMuseumFraction = useCallback(
+    (fraction) => {
+      museumEntranceLockedRef.current = false;
+      latchArmedRef.current = false;
+      updateEntrancePrompt(false);
+      const masterPct = 0.48 + 0.52 * clamp(fraction, 0, 1);
+      scrollToTrackProgress(masterPct);
+    },
+    [scrollToTrackProgress, updateEntrancePrompt],
+  );
+
+  const handleAddKnowledgeEntry = useCallback(
+    async ({ question, answer, category, sourceCitation }) => {
+      const nextEntry = {
+        id: `local-${Date.now()}`,
+        chunkId: null,
+        title: question,
+        question,
+        summary: answer.slice(0, 175) + (answer.length > 175 ? '…' : ''),
+        answer,
+        category,
+        reviewStatus: 'approved',
+        submittedBy: 'visitor-session',
+        reviewedBy: 'local-index',
+        sourceCitation,
+        confidenceScore: 0.94,
+        createdAt: new Date().toISOString(),
+        origin: 'local',
+      };
+      const updated = [nextEntry, ...loadLocalQA()];
+      saveLocalQA(updated);
+      setLocalEntries(updated);
+      await loadData(apiKey);
+    },
+    [apiKey, loadData],
+  );
+
+  const handleAskFollowUp = useCallback(
+    (exhibit) => {
+      setPrefillPrompt(`Tell me more about "${exhibit.title}" (${exhibit.category}).`);
+      jumpToStage('chat');
+    },
+    [jumpToStage],
+  );
+
+  // Unified Master Pinned Scrollytelling Timeline (h-[650vh])
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const syncReduced = () => {
+      reducedMotionRef.current = media.matches;
+    };
+    syncReduced();
+    media.addEventListener?.('change', syncReduced);
+
+    let currentCanvasStage = 'home';
+    const setActiveRail = (stageId) => {
+      railRefs.current.forEach((btn) => {
+        if (!btn) return;
+        btn.classList.toggle('chapter-active', btn.dataset.stage === stageId);
+      });
+      if (activeStageRef.current) {
+        activeStageRef.current.textContent = `Active stage: ${stageId}`;
       }
     };
 
+    const engageEntranceLatch = (entranceY) => {
+      const now = performance.now();
+      museumEntranceLockedRef.current = true;
+      latchArmedRef.current = false;
+      lockEnteredAtRef.current = now;
+      lastScrollEventTimeRef.current = now;
+      updateEntrancePrompt(true);
+      if (lenisRef.current) {
+        lenisRef.current.stop();
+        lenisRef.current.start();
+        lenisRef.current.scrollTo(entranceY, { immediate: true });
+      }
+      window.scrollTo(0, entranceY);
+    };
+
+    const enforceEntranceLatch = () => {
+      const entranceY = getEntranceScrollY();
+      const y = window.scrollY;
+      if (y < entranceY - 24) {
+        latchArmedRef.current = true;
+        if (museumEntranceLockedRef.current) {
+          museumEntranceLockedRef.current = false;
+          updateEntrancePrompt(false);
+        }
+        return false;
+      }
+      if (latchArmedRef.current && y >= entranceY - 2) {
+        engageEntranceLatch(entranceY);
+        return true;
+      }
+      if (museumEntranceLockedRef.current && y > entranceY) {
+        lenisRef.current?.scrollTo(entranceY, { immediate: true });
+        window.scrollTo(0, entranceY);
+        return true;
+      }
+      return false;
+    };
+
+    const handleGateGesture = (dy, event) => {
+      if (!museumEntranceLockedRef.current) return;
+      const entranceY = getEntranceScrollY();
+      if (dy < -1.5) {
+        // Allow immediate upward return to Stage 02
+        museumEntranceLockedRef.current = false;
+        updateEntrancePrompt(false);
+        return;
+      }
+      if (dy > 0) {
+        const now = performance.now();
+        const elapsedLock = now - lockEnteredAtRef.current;
+        const idleGap = now - lastScrollEventTimeRef.current;
+        lastScrollEventTimeRef.current = now;
+
+        if (elapsedLock >= 450 && idleGap >= 180) {
+          museumEntranceLockedRef.current = false;
+          latchArmedRef.current = false;
+          updateEntrancePrompt(false);
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        lenisRef.current?.scrollTo(entranceY, { immediate: true });
+        window.scrollTo(0, entranceY);
+      }
+    };
+
+    const onCaptureWheel = (e) => handleGateGesture(e.deltaY, e);
+    const onCaptureTouchStart = (e) => {
+      touchLastYRef.current = e.touches?.[0]?.clientY ?? null;
+    };
+    const onCaptureTouchMove = (e) => {
+      const curY = e.touches?.[0]?.clientY;
+      if (curY == null) return;
+      const dy = touchLastYRef.current != null ? touchLastYRef.current - curY : 0;
+      touchLastYRef.current = curY;
+      handleGateGesture(dy, e);
+    };
+
+    window.addEventListener('wheel', onCaptureWheel, { passive: false, capture: true });
+    window.addEventListener('touchstart', onCaptureTouchStart, { passive: true, capture: true });
+    window.addEventListener('touchmove', onCaptureTouchMove, { passive: false, capture: true });
+
+    const applyMasterProgress = (rawP) => {
+      let p = rawP;
+      if (museumEntranceLockedRef.current && p > 0.48) {
+        p = 0.48;
+      }
+      masterProgressRef.current = p;
+
+      // 1) Stage 02 Curtain Layer (z-30):
+      //    0% - 18%: translateY(100% -> 0%)
+      //    18% - 34%: pinned full-screen 0%
+      //    34% - 48%: translateY(0% -> -100%)
+      //    48% - 100%: offscreen -100%
+      let stage2Y = 100;
+      if (p <= 0.18) {
+        stage2Y = (1 - p / 0.18) * 100;
+      } else if (p <= 0.34) {
+        stage2Y = 0;
+      } else if (p <= 0.48) {
+        stage2Y = -((p - 0.34) / 0.14) * 100;
+      } else {
+        stage2Y = -100;
+      }
+
+      if (stage2LayerRef.current) {
+        stage2LayerRef.current.style.transform = `translate3d(0, ${stage2Y}%, 0)`;
+        stage2LayerRef.current.style.pointerEvents =
+          p >= 0.14 && p <= 0.46 ? 'auto' : 'none';
+      }
+
+      // 2) Stage 03 Museum Visibility & Strictly Locked Camera until 48%
+      const showMuseum = p >= 0.32;
+      if (stage3LayerRef.current) {
+        stage3LayerRef.current.style.visibility = showMuseum ? 'visible' : 'hidden';
+        stage3LayerRef.current.style.pointerEvents = p >= 0.46 ? 'auto' : 'none';
+      }
+
+      museumScrollRef.current = p <= 0.48 ? 0 : clamp((p - 0.48) / 0.52, 0, 1);
+
+      // 3) Canvas Power Gating: pause Stage 01 & Stage 03 canvases while Stage 02 covers viewport
+      let nextCanvas = 'home';
+      let nextRail = 'home';
+      if (p >= 0.34) {
+        nextCanvas = 'museum';
+        nextRail = p >= 0.44 ? 'museum' : 'chat';
+      } else if (p >= 0.18) {
+        nextCanvas = 'chat';
+        nextRail = 'chat';
+      } else {
+        nextCanvas = 'home';
+        nextRail = p >= 0.12 ? 'chat' : 'home';
+      }
+
+      setActiveRail(nextRail);
+      if (nextCanvas !== currentCanvasStage) {
+        currentCanvasStage = nextCanvas;
+        setActiveCanvasStage(nextCanvas);
+      }
+    };
+
+    applyMasterProgress(0);
+    window.scrollTo(0, 0);
+
+    if (media.matches) {
+      const onStaticScroll = () => {
+        enforceEntranceLatch();
+        const track = masterTrackRef.current;
+        if (!track) return;
+        const maxScroll = Math.max(1, track.offsetHeight - window.innerHeight);
+        const p = clamp((window.scrollY - track.offsetTop) / maxScroll, 0, 1);
+        applyMasterProgress(p);
+      };
+      window.addEventListener('scroll', onStaticScroll, { passive: true });
+      window.__scrollyDebug = {
+        masterProgressRef,
+        museumScrollRef,
+        museumEntranceLockedRef,
+        getEntranceScrollY,
+        jumpToStage,
+      };
+      return () => {
+        media.removeEventListener?.('change', syncReduced);
+        window.removeEventListener('wheel', onCaptureWheel, { capture: true });
+        window.removeEventListener('touchstart', onCaptureTouchStart, { capture: true });
+        window.removeEventListener('touchmove', onCaptureTouchMove, { capture: true });
+        window.removeEventListener('scroll', onStaticScroll);
+      };
+    }
+
+    const lenis = new Lenis({ duration: 1.0, smoothWheel: true, wheelMultiplier: 1 });
+    lenisRef.current = lenis;
+    lenis.scrollTo(0, { immediate: true });
+    lenis.on('scroll', () => {
+      enforceEntranceLatch();
+      ScrollTrigger.update();
+    });
+
+    const onTick = (time) => lenis.raf(time * 1000);
+    gsap.ticker.add(onTick);
+    gsap.ticker.lagSmoothing(0);
+
+    const ctx = gsap.context(() => {
+      ScrollTrigger.create({
+        trigger: masterTrackRef.current,
+        start: 'top top',
+        end: 'bottom bottom',
+        scrub: 0.7,
+        onUpdate: (self) => {
+          enforceEntranceLatch();
+          applyMasterProgress(self.progress);
+        },
+      });
+    }, masterTrackRef);
+
+    window.__scrollyDebug = {
+      masterProgressRef,
+      museumScrollRef,
+      museumEntranceLockedRef,
+      getEntranceScrollY,
+      jumpToStage,
+    };
+
+    return () => {
+      media.removeEventListener?.('change', syncReduced);
+      window.removeEventListener('wheel', onCaptureWheel, { capture: true });
+      window.removeEventListener('touchstart', onCaptureTouchStart, { capture: true });
+      window.removeEventListener('touchmove', onCaptureTouchMove, { capture: true });
+      ctx.revert();
+      gsap.ticker.remove(onTick);
+      lenis.destroy();
+      lenisRef.current = null;
+    };
+  }, [getEntranceScrollY, jumpToStage, updateEntrancePrompt]);
+
+  // Global pointer parallax + ESC closes drawers/modals
+  useEffect(() => {
+    const onMove = (event) => {
+      mouseRef.current = {
+        x: (event.clientX / window.innerWidth - 0.5) * 2,
+        y: (event.clientY / window.innerHeight - 0.5) * 2,
+      };
+    };
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setAddModalOpen(false);
+        setEditorOpen(false);
+      }
+    };
+    window.addEventListener('pointermove', onMove, { passive: true });
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selected, addOpen, indexOpen]);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
 
-  const jumpBack = () => {
-    setSelected(null);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-    document.getElementById('rag-input')?.focus({ preventScroll: true });
-  };
-
-  const scrollToGallery = () => {
-    document.getElementById('gallery')?.scrollIntoView({ behavior: 'smooth' });
-  };
-
-  const onAdded = (entry) => {
-    setToast(`NODE #${String(entries.length + 1).padStart(2, '0')} INDEXED`);
-    window.setTimeout(() => setToast(''), 3600);
-    setQuery(entry.question);
-    search(entry.question);
-  };
-
-  const jumpToEntry = (index) => {
-    const section = galleryRef.current;
-    if (!section) return;
-
-    const start = section.offsetTop;
-    const span = section.offsetHeight - window.innerHeight;
-    const fraction = index / Math.max(1, entries.length - 1);
-    window.scrollTo({ top: start + span * fraction, behavior: 'smooth' });
-  };
-
-  const followUp = (entry) => {
-    const nextQuery = `Tell me more about: ${entry.question}`;
-    setQuery(nextQuery);
-    jumpBack();
-    window.setTimeout(() => search(nextQuery), 450);
-  };
+  const corridorExhibits = collection.exhibits.slice(0, 14);
 
   return (
-    <>
+    <div className="min-h-screen bg-[#0d1316] text-[#ece8dc]">
+      <ScrollyNav
+        activeStageRef={activeStageRef}
+        railRefs={railRefs}
+        onJump={jumpToStage}
+        onToggleEditor={() => setEditorOpen((v) => !v)}
+        editorAccess={collection.editorAccess}
+      />
+
       <main>
-        <div
-          ref={heroRef}
-          className="hero-wrap"
-          style={{
-            opacity: 0.35 + heroProgress * 0.65,
-            transform: `translateY(${-(1 - heroProgress) * 50}px)`,
-          }}
-        >
-          <Hero
-            query={query}
-            setQuery={setQuery}
-            search={search}
-            results={results}
-            busy={busy}
-            onAdd={() => setAddOpen(true)}
-            scrollToGallery={scrollToGallery}
-          />
+        {/* Single Master Scrollytelling Track (650vh) */}
+        <div ref={masterTrackRef} className="relative h-[650vh] bg-[#0d1316]">
+          <div className="sticky top-0 h-screen w-full overflow-hidden">
+            {/* Layer 1 (z-10): Stage 01 Hero — stays 100% visible behind Stage 02 wipe (no black screen) */}
+            <div className="absolute inset-0 z-10">
+              <Stage01Hero
+                isActiveCanvas={activeCanvasStage === 'home'}
+                mouseRef={mouseRef}
+                onJump={jumpToStage}
+              />
+            </div>
+
+            {/* Layer 2 (z-20): Stage 03 3D Museum — framed at z = +18 arch entrance until >= 48% */}
+            <div
+              ref={stage3LayerRef}
+              className="absolute inset-0 z-20"
+              style={{ visibility: 'hidden', pointerEvents: 'none' }}
+            >
+              <Stage03Museum
+                exhibits={corridorExhibits}
+                isActiveCanvas={activeCanvasStage === 'museum'}
+                museumScrollRef={museumScrollRef}
+                mouseRef={mouseRef}
+                reducedMotionRef={reducedMotionRef}
+                entrancePromptRef={entrancePromptRef}
+                onReleaseEntranceLatch={releaseEntranceLatch}
+                onScrollToStopFraction={scrollToMuseumFraction}
+                onAskFollowUp={handleAskFollowUp}
+                onJumpChat={() => jumpToStage('chat')}
+                onOpenAddModal={() => setAddModalOpen(true)}
+              />
+            </div>
+
+            {/* Layer 3 (z-30): Stage 02 AI Research Chat Curtain */}
+            <div
+              ref={stage2LayerRef}
+              className="absolute inset-0 z-30 will-change-transform"
+              style={{ transform: 'translate3d(0, 100%, 0)', pointerEvents: 'none' }}
+            >
+              <Stage02AIChat
+                chunksCount={collection.chunks.length}
+                localEntries={localEntries}
+                prefillPrompt={prefillPrompt}
+                onClearPrefill={() => setPrefillPrompt('')}
+                onOpenAddModal={() => setAddModalOpen(true)}
+                onOpenEditorDrawer={() => setEditorOpen((v) => !v)}
+                editorAccess={collection.editorAccess}
+                onJumpMuseum={() => jumpToStage('museum')}
+              />
+            </div>
+          </div>
         </div>
-        <div ref={galleryRef}>
-          <Gallery
-            entries={entries}
-            add={() => setAddOpen(true)}
-            select={setSelected}
-            goBack={jumpBack}
-            setIndex={() => setIndexOpen(true)}
-            depth={depth}
-            maxDepth={maxDepth}
-            goToEntry={jumpToEntry}
-            heroProgress={heroProgress}
-          />
-        </div>
-        <footer className="site-footer">
-          <span>ARCHIVE / KNOWLEDGE MUSEUM</span>
-          <span>{entries.length} NODES · SOURCE-AWARE BY DESIGN</span>
-          <a href="#rag-search">RETURN TO ENTRY ↑</a>
-        </footer>
       </main>
 
-      {addOpen && (
-        <AddEntryModal
-          close={() => setAddOpen(false)}
-          added={onAdded}
-        />
-      )}
-      {selected && (
-        <EntryInspector
-          entry={selected}
-          close={() => setSelected(null)}
-          followUp={followUp}
-        />
-      )}
-      {indexOpen && (
-        <IndexView
-          close={() => setIndexOpen(false)}
-          select={setSelected}
-        />
-      )}
-      {toast && <div className="toast" role="status">{toast}</div>}
-      {!ready && <div className="toast" role="status">LOADING ARCHIVE…</div>}
-    </>
-  );
-}
+      <AddKnowledgeModal
+        open={addModalOpen}
+        close={() => setAddModalOpen(false)}
+        onSubmitEntry={handleAddKnowledgeEntry}
+      />
 
-function Root() {
-  const store = useKnowledgeBase();
-
-  return (
-    <KnowledgeContext.Provider value={store}>
-      <App />
-    </KnowledgeContext.Provider>
+      <EditorAccessDrawer
+        open={editorOpen}
+        close={() => setEditorOpen(false)}
+        apiKey={apiKey}
+        setApiKey={setApiKey}
+        reviewerHandle={reviewerHandle}
+        setReviewerHandle={setReviewerHandle}
+        authStatus={authStatus}
+        onUnlock={async () => {
+          const data = await loadData(apiKey);
+          setAuthStatus(
+            data.editorAccess
+              ? 'Editor mode enabled.'
+              : 'Access not confirmed. Check the passkey and try again.',
+          );
+        }}
+      />
+    </div>
   );
 }
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <Root />
+    <App />
   </React.StrictMode>,
 );
