@@ -1,18 +1,180 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Canvas, useFrame } from '@react-three/fiber';
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import gsap from 'gsap';
 import { MIN_VIRTUAL_STOPS } from '../scrollyStore.js';
 import {
   makeCorridorTunnelGeometry,
   makeEntrancePortalGeometry,
 } from './wireframeArch.js';
-import FlipInfoCard from './FlipInfoCard.jsx';
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-const PORTAL_PHASE_END = 0.18; // First 18% of Stage 03 walk: z = +18 -> 0 through arched entrance
-const MAX_CORRIDOR_DEPTH = 280; // 18% -> 100%: z = 0 -> -280m past exhibit frames
+const PORTAL_PHASE_END = 0.18;
+const MAX_CORRIDOR_DEPTH = 280;
 const ENTRANCE_Z = 18;
 const CORRIDOR_STEP = 20;
+
+const PEEL_VERTEX_SHADER = `
+  uniform float uProgress;
+  uniform float uPullDirection;
+  uniform float uFlipAngle;
+  uniform mat4 uStartMatrix;
+  uniform mat4 uEndMatrix;
+  uniform vec3 uCameraPos;
+  uniform float uMinCamDist;
+  uniform float uMaxCamDist;
+
+  varying vec2 vUv;
+
+  void main() {
+    vUv = uv;
+
+    vec4 startWorld = uStartMatrix * vec4(position, 1.0);
+
+    float cs = cos(uFlipAngle);
+    float sn = sin(uFlipAngle);
+    vec3 flippedLocal = vec3(
+      position.x * cs + position.z * sn,
+      position.y,
+      -position.x * sn + position.z * cs
+    );
+    vec4 endWorld = uEndMatrix * vec4(flippedLocal, 1.0);
+
+    // Normalized distance d: 0.0 at leading edge closest to camera, 1.0 at trailing wall edge
+    float camDist = distance(startWorld.xyz, uCameraPos);
+    float d = clamp((camDist - uMinCamDist) / max(0.001, uMaxCamDist - uMinCamDist), 0.0, 1.0);
+
+    float vProgress;
+    if (uPullDirection >= 0.0) {
+      // Opening sticky-peel stretch: leading edge peels off first, trailing wall edge lags behind
+      vProgress = smoothstep(d * 0.38, 1.0, uProgress);
+    } else {
+      // Reverse snap-back (uProgress: 1.0 -> 0.0): wall-side edge snaps back in first
+      float r = 1.0 - uProgress;
+      float rVertex = smoothstep((1.0 - d) * 0.38, 1.0 - d * 0.38, r);
+      vProgress = 1.0 - rVertex;
+    }
+
+    vec3 startNormal = normalize((uStartMatrix * vec4(0.0, 0.0, 1.0, 0.0)).xyz);
+    vec3 endNormal = normalize((uEndMatrix * vec4(sn, 0.0, cs, 0.0)).xyz);
+    vec3 lerpedNormal = normalize(mix(startNormal, endNormal, vProgress));
+
+    float bow = sin(vProgress * 3.14159265) * 0.25;
+    vec3 worldPos = mix(startWorld.xyz, endWorld.xyz, vProgress) + lerpedNormal * bow;
+
+    gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
+  }
+`;
+
+const PEEL_FRAGMENT_SHADER = `
+  uniform sampler2D uFrontMap;
+  uniform sampler2D uBackMap;
+  varying vec2 vUv;
+
+  void main() {
+    vec4 tex = gl_FrontFacing
+      ? texture2D(uFrontMap, vUv)
+      : texture2D(uBackMap, vec2(1.0 - vUv.x, vUv.y));
+    gl_FragColor = vec4(tex.rgb, 0.96);
+    #include <colorspace_fragment>
+  }
+`;
+
+function computeEndTransformAndScreenRect(camera, cardWidth, cardHeight) {
+  camera.updateMatrixWorld(true);
+  const canvasEl = document.querySelector('#museum canvas');
+  const viewRect = canvasEl?.getBoundingClientRect() || {
+    left: 0,
+    top: 0,
+    width: window.innerWidth,
+    height: window.innerHeight,
+  };
+
+  const dist = 5.4;
+  const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+  const endPos = camera.position.clone().addScaledVector(forward, dist);
+  const endQuat = camera.quaternion.clone();
+
+  const vFovRad = THREE.MathUtils.degToRad(camera.fov);
+  const visibleHeightAtDist = 2 * Math.tan(vFovRad / 2) * dist;
+  const visibleWidthAtDist =
+    visibleHeightAtDist * (viewRect.width / Math.max(1, viewRect.height));
+
+  // Lock centered reading frame to the exact 2048 x 2560 (4:5) CanvasTexture aspect ratio
+  const cardAspect = 2048 / 2560;
+  const maxScreenW = Math.min(520, viewRect.width - 32);
+  const maxScreenH = Math.min(650, viewRect.height - 84);
+  let targetScreenW = maxScreenW;
+  let targetScreenH = targetScreenW / cardAspect;
+  if (targetScreenH > maxScreenH) {
+    targetScreenH = maxScreenH;
+    targetScreenW = targetScreenH * cardAspect;
+  }
+
+  const desiredWorldW = (targetScreenW / Math.max(1, viewRect.width)) * visibleWidthAtDist;
+  const desiredWorldH = (targetScreenH / Math.max(1, viewRect.height)) * visibleHeightAtDist;
+
+  const endScale = new THREE.Vector3(
+    desiredWorldW / cardWidth,
+    desiredWorldH / cardHeight,
+    1,
+  );
+  const endMatrix = new THREE.Matrix4().compose(endPos, endQuat, endScale);
+
+  // Project top-left (-cardWidth/2, +cardHeight/2, 0) and bottom-right (+cardWidth/2, -cardHeight/2, 0)
+  const topLeftCorner = new THREE.Vector3(-cardWidth / 2, cardHeight / 2, 0)
+    .applyMatrix4(endMatrix)
+    .project(camera);
+  const bottomRightCorner = new THREE.Vector3(cardWidth / 2, -cardHeight / 2, 0)
+    .applyMatrix4(endMatrix)
+    .project(camera);
+
+  const leftPx = viewRect.left + (topLeftCorner.x * 0.5 + 0.5) * viewRect.width;
+  const topPx = viewRect.top + (-topLeftCorner.y * 0.5 + 0.5) * viewRect.height;
+  const rightPx = viewRect.left + (bottomRightCorner.x * 0.5 + 0.5) * viewRect.width;
+  const bottomPx = viewRect.top + (-bottomRightCorner.y * 0.5 + 0.5) * viewRect.height;
+
+  const minX = Math.min(leftPx, rightPx);
+  const maxX = Math.max(leftPx, rightPx);
+  const minY = Math.min(topPx, bottomPx);
+  const maxY = Math.max(topPx, bottomPx);
+
+  return {
+    endMatrix,
+    screenRect: {
+      left: Math.round(minX),
+      top: Math.round(minY),
+      width: Math.round(maxX - minX),
+      height: Math.round(maxY - minY),
+    },
+  };
+}
+
+function computeCamDistRange(startMatrix, cardWidth, cardHeight, cameraPos) {
+  const hw = cardWidth / 2;
+  const hh = cardHeight / 2;
+  const corners = [
+    new THREE.Vector3(-hw, -hh, 0),
+    new THREE.Vector3(hw, -hh, 0),
+    new THREE.Vector3(hw, hh, 0),
+    new THREE.Vector3(-hw, hh, 0),
+  ];
+  let minDist = Infinity;
+  let maxDist = -Infinity;
+  for (const c of corners) {
+    const dist = c.applyMatrix4(startMatrix).distanceTo(cameraPos);
+    if (dist < minDist) minDist = dist;
+    if (dist > maxDist) maxDist = dist;
+  }
+  return { minDist, maxDist };
+}
 
 function wrapLines(ctx, text, maxWidth, maxLines) {
   const words = String(text || '').split(/\s+/);
@@ -37,94 +199,415 @@ function wrapLines(ctx, text, maxWidth, maxLines) {
   return lines;
 }
 
-function makeExhibitTexture(exhibit, index, active) {
+function cleanExhibitCopy(text) {
+  return String(text || '')
+    .replace(/```[a-zA-Z]*\s*/g, '')
+    .replace(/```/g, '')
+    .replace(/^#{1,6}\s*/gm, '')
+    .replace(/#{2,6}\s*/g, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function configureCardTexture(canvas, maxAnisotropy) {
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  texture.anisotropy = Math.max(1, maxAnisotropy || 1);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function drawArchitecturalFrame(ctx, W, H, accentColor) {
+  ctx.fillStyle = '#0f1619';
+  ctx.fillRect(0, 0, W, H);
+
+  const glow = ctx.createRadialGradient(W * 0.86, H * 0.12, 40, W * 0.86, H * 0.12, W * 0.82);
+  glow.addColorStop(0, 'rgba(215, 173, 114, 0.11)');
+  glow.addColorStop(1, 'rgba(15, 22, 25, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+
+  // Crisp DPR-scaled 1px architectural border + corner ticks
+  const pad = 44;
+  ctx.strokeStyle = accentColor;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(pad, pad, W - pad * 2, H - pad * 2);
+
+  const t = 44;
+  const inset = 24;
+  ctx.strokeStyle = '#ece8dc';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  // top-left
+  ctx.moveTo(inset, inset + t);
+  ctx.lineTo(inset, inset);
+  ctx.lineTo(inset + t, inset);
+  // top-right
+  ctx.moveTo(W - inset - t, inset);
+  ctx.lineTo(W - inset, inset);
+  ctx.lineTo(W - inset, inset + t);
+  // bottom-left
+  ctx.moveTo(inset, H - inset - t);
+  ctx.lineTo(inset, H - inset);
+  ctx.lineTo(inset + t, H - inset);
+  // bottom-right
+  ctx.moveTo(W - inset - t, H - inset);
+  ctx.lineTo(W - inset, H - inset);
+  ctx.lineTo(W - inset, H - inset - t);
+  ctx.stroke();
+}
+
+function makeExhibitTexture(
+  exhibit,
+  index,
+  maxAnisotropy,
+  showWallHint = false,
+  targetW = 2048,
+  targetH = 2560,
+) {
+  const W = 2048;
+  const H = 2560;
+
   const canvas = document.createElement('canvas');
-  canvas.width = 768;
-  canvas.height = 512;
+  canvas.width = targetW;
+  canvas.height = targetH;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return new THREE.CanvasTexture(canvas);
+  if (!ctx) return configureCardTexture(canvas, maxAnisotropy);
 
-  ctx.fillStyle = active ? '#152023' : '#0f1619';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.save();
+  ctx.scale(targetW / W, targetH / H);
 
-  ctx.strokeStyle = active ? '#e8c48d' : 'rgba(169, 200, 179, 0.36)';
-  ctx.lineWidth = active ? 4 : 2;
-  ctx.strokeRect(18, 18, canvas.width - 36, canvas.height - 36);
+  drawArchitecturalFrame(ctx, W, H, '#d7ad72');
+
+  const padX = 112;
+  const contentW = W - padX * 2;
 
   ctx.fillStyle = '#d7ad72';
-  ctx.font = '500 22px "DM Mono", ui-monospace, monospace';
+  ctx.font = '500 44px "DM Mono", ui-monospace, monospace';
   ctx.fillText(
     `EXHIBIT ${String(index + 1).padStart(2, '0')} · ${(exhibit.category || 'SOURCE').toUpperCase()}`,
-    48,
-    78,
+    padX,
+    180,
   );
 
-  ctx.fillStyle = '#ece8dc';
-  ctx.font = '400 42px Georgia, serif';
-  const titleLines = wrapLines(ctx, exhibit.title, 660, 2);
-  titleLines.forEach((line, i) => ctx.fillText(line, 48, 150 + i * 54));
-
-  ctx.fillStyle = '#b4b8b0';
-  ctx.font = '400 24px Manrope, sans-serif';
-  const summaryLines = wrapLines(ctx, exhibit.summary, 660, 4);
-  summaryLines.forEach((line, i) => ctx.fillText(line, 48, 286 + i * 36));
+  // Header divider rule
+  ctx.strokeStyle = 'rgba(169, 200, 179, 0.24)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(padX, 250);
+  ctx.lineTo(W - padX, 250);
+  ctx.stroke();
 
   ctx.fillStyle = '#a9c8b3';
-  ctx.font = '500 20px "DM Mono", ui-monospace, monospace';
-  ctx.fillText('CLICK / FLIP FOR SOURCE PROOF ↻', 48, 456);
+  ctx.font = '500 34px "DM Mono", ui-monospace, monospace';
+  ctx.fillText('ARCHIVE RECORD · QUESTION / TOPIC', padX, 370);
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
-  return texture;
+  ctx.fillStyle = '#ece8dc';
+  ctx.font = '400 104px Georgia, serif';
+  const titleLines = wrapLines(ctx, exhibit.title, contentW, 4);
+  titleLines.forEach((line, i) => ctx.fillText(line, padX, 504 + i * 130));
+
+  const summaryStartY = 504 + Math.max(1, titleLines.length) * 130 + 96;
+  ctx.fillStyle = '#d0d5cd';
+  ctx.font = '400 58px Manrope, sans-serif';
+  const summaryLines = wrapLines(ctx, cleanExhibitCopy(exhibit.summary), contentW, 9);
+  summaryLines.forEach((line, i) => ctx.fillText(line, padX, summaryStartY + i * 88));
+
+  // Bottom architectural dock divider (DOM action buttons dock cleanly underneath)
+  const footerRuleY = 2240;
+  ctx.strokeStyle = 'rgba(169, 200, 179, 0.24)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(padX, footerRuleY);
+  ctx.lineTo(W - padX, footerRuleY);
+  ctx.stroke();
+
+  if (showWallHint) {
+    ctx.fillStyle = '#d7ad72';
+    ctx.font = '500 42px "DM Mono", ui-monospace, monospace';
+    ctx.fillText('CLICK FRAME TO INSPECT ↗', padX, 2384);
+  }
+
+  ctx.restore();
+  return configureCardTexture(canvas, maxAnisotropy);
 }
 
-function makeBackProofTexture(exhibit) {
+function makeBackProofTexture(
+  exhibit,
+  maxAnisotropy,
+  targetW = 2048,
+  targetH = 2560,
+) {
+  const W = 2048;
+  const H = 2560;
+
   const canvas = document.createElement('canvas');
-  canvas.width = 768;
-  canvas.height = 512;
+  canvas.width = targetW;
+  canvas.height = targetH;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return new THREE.CanvasTexture(canvas);
+  if (!ctx) return configureCardTexture(canvas, maxAnisotropy);
 
-  ctx.fillStyle = '#e8e4d8';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.save();
+  ctx.scale(targetW / W, targetH / H);
 
-  ctx.strokeStyle = '#8e6e47';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(18, 18, canvas.width - 36, canvas.height - 36);
+  drawArchitecturalFrame(ctx, W, H, '#a9c8b3');
 
+  const padX = 112;
+  const contentW = W - padX * 2;
   const pct = Math.round((exhibit.confidenceScore || 0.94) * 100);
-  ctx.fillStyle = '#8e6e47';
-  ctx.font = '500 22px "DM Mono", ui-monospace, monospace';
-  ctx.fillText(`SOURCE PROOF · ${pct}% MATCH`, 48, 76);
 
-  ctx.fillStyle = '#182024';
-  ctx.font = '400 28px Georgia, serif';
-  const ansLines = wrapLines(ctx, exhibit.answer, 660, 6);
-  ansLines.forEach((line, i) => ctx.fillText(line, 48, 136 + i * 42));
+  ctx.fillStyle = '#a9c8b3';
+  ctx.font = '500 44px "DM Mono", ui-monospace, monospace';
+  ctx.fillText(`VERIFIED ANSWER · ${pct}% MATCH`, padX, 180);
 
-  ctx.fillStyle = '#515a56';
-  ctx.font = '500 18px "DM Mono", ui-monospace, monospace';
-  const citeLines = wrapLines(ctx, exhibit.sourceCitation || 'Archive Citation', 660, 2);
-  citeLines.forEach((line, i) => ctx.fillText(line, 48, 424 + i * 26));
+  // Header divider rule
+  ctx.strokeStyle = 'rgba(169, 200, 179, 0.24)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(padX, 250);
+  ctx.lineTo(W - padX, 250);
+  ctx.stroke();
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
-  return texture;
+  ctx.fillStyle = '#d7ad72';
+  ctx.font = '500 34px "DM Mono", ui-monospace, monospace';
+  ctx.fillText('GROUNDED RESPONSE', padX, 370);
+
+  ctx.fillStyle = '#f2efe6';
+  ctx.font = '400 60px Georgia, serif';
+  const ansLines = wrapLines(ctx, cleanExhibitCopy(exhibit.answer), contentW, 11);
+  ansLines.forEach((line, i) => ctx.fillText(line, padX, 494 + i * 92));
+
+  // Source Proof highlight block
+  const proofBoxY = 1650;
+  const proofBoxH = 440;
+  ctx.fillStyle = '#172327';
+  ctx.fillRect(padX, proofBoxY, contentW, proofBoxH);
+  ctx.strokeStyle = 'rgba(215, 173, 114, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(padX, proofBoxY, contentW, proofBoxH);
+  ctx.fillStyle = '#d7ad72';
+  ctx.fillRect(padX, proofBoxY, 12, proofBoxH);
+
+  ctx.fillStyle = '#d7ad72';
+  ctx.font = '500 36px "DM Mono", ui-monospace, monospace';
+  ctx.fillText('SOURCE PROOF CITATION', padX + 52, proofBoxY + 86);
+
+  ctx.fillStyle = '#e0e5dd';
+  ctx.font = '500 44px "DM Mono", ui-monospace, monospace';
+  const citeLines = wrapLines(
+    ctx,
+    exhibit.sourceCitation || 'Archive Citation',
+    contentW - 104,
+    3,
+  );
+  citeLines.forEach((line, i) =>
+    ctx.fillText(line, padX + 52, proofBoxY + 178 + i * 74),
+  );
+
+  // Bottom architectural dock divider (DOM action buttons dock cleanly underneath)
+  const footerRuleY = 2240;
+  ctx.strokeStyle = 'rgba(169, 200, 179, 0.24)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(padX, footerRuleY);
+  ctx.lineTo(W - padX, footerRuleY);
+  ctx.stroke();
+
+  ctx.restore();
+  return configureCardTexture(canvas, maxAnisotropy);
 }
 
-function ExhibitFrame({ exhibit, index, activeIndex, isFlipped, onSelect, narrow }) {
-  const groupRef = useRef(null);
-  const flipGroupRef = useRef(null);
-  const [hovered, setHovered] = useState(false);
-  const isActive = hovered || activeIndex === index;
+function MuseumWarmupController({ warmupDone, onWarmupDone, exhibitsLength }) {
+  const { gl, scene, camera, invalidate } = useThree();
+  const framesRenderedRef = useRef(0);
+  const compiledRef = useRef(false);
 
-  const frontTexture = useMemo(
-    () => makeExhibitTexture(exhibit, index, isActive),
-    [exhibit, index, isActive],
+  // Warm-up dummy material using PEEL_VERTEX_SHADER / PEEL_FRAGMENT_SHADER so custom shaders pre-compile on load
+  const peelPrecompileMat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        vertexShader: PEEL_VERTEX_SHADER,
+        fragmentShader: PEEL_FRAGMENT_SHADER,
+        side: THREE.DoubleSide,
+        transparent: true,
+        uniforms: {
+          uProgress: { value: 0 },
+          uPullDirection: { value: 1 },
+          uFlipAngle: { value: 0 },
+          uStartMatrix: { value: new THREE.Matrix4() },
+          uEndMatrix: { value: new THREE.Matrix4() },
+          uCameraPos: { value: new THREE.Vector3() },
+          uMinCamDist: { value: 1 },
+          uMaxCamDist: { value: 10 },
+          uFrontMap: { value: new THREE.DataTexture(new Uint8Array([15, 22, 25, 255]), 1, 1) },
+          uBackMap: { value: new THREE.DataTexture(new Uint8Array([15, 22, 25, 255]), 1, 1) },
+        },
+      }),
+    [],
   );
-  const backTexture = useMemo(() => makeBackProofTexture(exhibit), [exhibit]);
+
+  useEffect(
+    () => () => {
+      peelPrecompileMat.uniforms.uFrontMap.value?.dispose?.();
+      peelPrecompileMat.uniforms.uBackMap.value?.dispose?.();
+      peelPrecompileMat.dispose();
+    },
+    [peelPrecompileMat],
+  );
+
+  // Compile all corridor, arch, frame, and custom shaders immediately on initial mount
+  useEffect(() => {
+    if (compiledRef.current) return;
+    compiledRef.current = true;
+    try {
+      gl.compile(scene, camera);
+    } catch {
+      // Safe fallback if driver compiles lazily
+    }
+  }, [gl, scene, camera]);
+
+  // Compile and paint whenever exhibits arrive while still off-screen
+  useEffect(() => {
+    if (exhibitsLength > 0) {
+      try {
+        gl.compile(scene, camera);
+      } catch {
+        // Ignore
+      }
+      invalidate();
+    }
+  }, [exhibitsLength, gl, scene, camera, invalidate]);
+
+  // Render 2 warm-up frames on initial startup before pausing off-screen loop
+  useFrame(() => {
+    if (warmupDone) return;
+    framesRenderedRef.current += 1;
+    window.__museumDebug = {
+      ...(window.__museumDebug || {}),
+      warmupFrames: framesRenderedRef.current,
+      warmupDone: framesRenderedRef.current >= 2,
+    };
+    if (framesRenderedRef.current >= 2) {
+      onWarmupDone?.();
+    }
+  });
+
+  // Pre-compile custom peel shader behind the entrance camera without appearing in view
+  return (
+    <mesh position={[0, 0, ENTRANCE_Z + 20]} scale={[0.001, 0.001, 0.001]} material={peelPrecompileMat}>
+      <planeGeometry args={[1, 1, 2, 2]} />
+    </mesh>
+  );
+}
+
+function OverlayWarmupController({ active }) {
+  const { gl, scene, camera, invalidate } = useThree();
+  const compiledRef = useRef(false);
+  const warmupMat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        vertexShader: PEEL_VERTEX_SHADER,
+        fragmentShader: PEEL_FRAGMENT_SHADER,
+        side: THREE.DoubleSide,
+        transparent: true,
+        uniforms: {
+          uProgress: { value: 0 },
+          uPullDirection: { value: 1 },
+          uFlipAngle: { value: 0 },
+          uStartMatrix: { value: new THREE.Matrix4() },
+          uEndMatrix: { value: new THREE.Matrix4() },
+          uCameraPos: { value: new THREE.Vector3() },
+          uMinCamDist: { value: 1 },
+          uMaxCamDist: { value: 10 },
+          uFrontMap: { value: new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1) },
+          uBackMap: { value: new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1) },
+        },
+      }),
+    [],
+  );
+
+  useEffect(() => () => {
+    warmupMat.uniforms.uFrontMap.value?.dispose?.();
+    warmupMat.uniforms.uBackMap.value?.dispose?.();
+    warmupMat.dispose();
+  }, [warmupMat]);
+
+  useEffect(() => {
+    if (compiledRef.current) return;
+    compiledRef.current = true;
+    try {
+      gl.compile(scene, camera);
+    } catch {
+      // Safe fallback
+    }
+  }, [gl, scene, camera]);
+
+  // Clear transparent z-45 overlay framebuffer whenever inspection ends
+  useEffect(() => {
+    if (!active) {
+      gl.setRenderTarget(null);
+      gl.clear(true, true, true);
+      invalidate();
+    }
+  }, [active, gl, invalidate]);
+
+  if (active) return null;
+  return (
+    <mesh position={[0, 0, ENTRANCE_Z + 20]} scale={[0.0001, 0.0001, 0.0001]} material={warmupMat}>
+      <planeGeometry args={[1, 1, 2, 2]} />
+    </mesh>
+  );
+}
+
+function OverlayCameraSync({ cameraSnapshot }) {
+  const { camera } = useThree();
+  useLayoutEffect(() => {
+    if (!cameraSnapshot) return;
+    camera.position.copy(cameraSnapshot.position);
+    camera.quaternion.copy(cameraSnapshot.quaternion);
+    camera.fov = cameraSnapshot.fov;
+    camera.near = cameraSnapshot.near;
+    camera.far = cameraSnapshot.far;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld(true);
+  }, [camera, cameraSnapshot]);
+  return null;
+}
+
+function ElasticPeelMesh({
+  session,
+  exhibitIndex,
+  frameStartGetterRef,
+  backdropRef,
+  onArrivedAtCamera,
+  onFinishedClose,
+  registerCloseTrigger,
+  registerFlipTrigger,
+}) {
+  const { camera, gl, scene } = useThree();
+  const maxAnisotropy = useMemo(() => gl.capabilities.getMaxAnisotropy(), [gl]);
+  const meshRef = useRef(null);
+  const isClosingRef = useRef(false);
+  const arrivedNotifiedRef = useRef(false);
+  const progressTweenRef = useRef(null);
+  const flipTweenRef = useRef(null);
+
+  const width = session.cardWidth;
+  const height = session.cardHeight;
+
+  // Generate ultra-sharp 2048x2560 textures synchronously on demand for the active inspected card
+  const frontTexture = useMemo(
+    () => makeExhibitTexture(session.exhibit, exhibitIndex, maxAnisotropy, false, 2048, 2560),
+    [session.exhibit, exhibitIndex, maxAnisotropy],
+  );
+  const backTexture = useMemo(
+    () => makeBackProofTexture(session.exhibit, maxAnisotropy, 2048, 2560),
+    [session.exhibit, maxAnisotropy],
+  );
 
   useEffect(
     () => () => {
@@ -134,10 +617,299 @@ function ExhibitFrame({ exhibit, index, activeIndex, isFlipped, onSelect, narrow
     [frontTexture, backTexture],
   );
 
-  const z = -18 - index * CORRIDOR_STEP;
+  const shaderMaterial = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        vertexShader: PEEL_VERTEX_SHADER,
+        fragmentShader: PEEL_FRAGMENT_SHADER,
+        side: THREE.DoubleSide,
+        depthTest: false,
+        depthWrite: false,
+        transparent: true,
+        uniforms: {
+          uProgress: { value: 0 },
+          uPullDirection: { value: 1 },
+          uFlipAngle: { value: 0 },
+          uStartMatrix: { value: new THREE.Matrix4() },
+          uEndMatrix: { value: new THREE.Matrix4() },
+          uCameraPos: { value: new THREE.Vector3() },
+          uMinCamDist: { value: 1 },
+          uMaxCamDist: { value: 10 },
+          uFrontMap: { value: frontTexture },
+          uBackMap: { value: backTexture },
+        },
+      }),
+    [frontTexture, backTexture],
+  );
+
+  useEffect(() => () => shaderMaterial.dispose(), [shaderMaterial]);
+
+  const onArrivedRef = useRef(onArrivedAtCamera);
+  const onFinishedCloseRef = useRef(onFinishedClose);
+  onArrivedRef.current = onArrivedAtCamera;
+  onFinishedCloseRef.current = onFinishedClose;
+
+  // Launch opening GSAP peel animation (uProgress: 0.0 -> 1.0, symmetric 0.7s power3.inOut)
+  useEffect(() => {
+    isClosingRef.current = false;
+    arrivedNotifiedRef.current = false;
+    const startMat =
+      frameStartGetterRef.current[session.exhibit.id]?.() || session.startMatrix;
+    const { endMatrix, screenRect } = computeEndTransformAndScreenRect(
+      camera,
+      width,
+      height,
+    );
+    const { minDist, maxDist } = computeCamDistRange(
+      startMat,
+      width,
+      height,
+      camera.position,
+    );
+
+    shaderMaterial.uniforms.uStartMatrix.value.copy(startMat);
+    shaderMaterial.uniforms.uEndMatrix.value.copy(endMatrix);
+    shaderMaterial.uniforms.uCameraPos.value.copy(camera.position);
+    shaderMaterial.uniforms.uMinCamDist.value = minDist;
+    shaderMaterial.uniforms.uMaxCamDist.value = maxDist;
+    shaderMaterial.uniforms.uPullDirection.value = 1.0;
+    shaderMaterial.uniforms.uFlipAngle.value = 0.0;
+    shaderMaterial.uniforms.uProgress.value = 0.0;
+
+    if (backdropRef?.current) {
+      backdropRef.current.style.opacity = '0';
+      backdropRef.current.style.pointerEvents = 'none';
+    }
+
+    flipTweenRef.current?.kill();
+    progressTweenRef.current?.kill();
+    progressTweenRef.current = gsap.to(shaderMaterial.uniforms.uProgress, {
+      value: 1.0,
+      duration: 0.7,
+      ease: 'power3.inOut',
+      onUpdate: () => {
+        const p = shaderMaterial.uniforms.uProgress.value;
+        if (backdropRef?.current) {
+          backdropRef.current.style.opacity = String(p * 0.65);
+          backdropRef.current.style.pointerEvents =
+            p >= 0.98 && !isClosingRef.current ? 'auto' : 'none';
+        }
+        if (!arrivedNotifiedRef.current && p >= 0.98 && !isClosingRef.current) {
+          arrivedNotifiedRef.current = true;
+          onArrivedRef.current?.(screenRect);
+        }
+      },
+      onComplete: () => {
+        if (!arrivedNotifiedRef.current && !isClosingRef.current) {
+          arrivedNotifiedRef.current = true;
+          onArrivedRef.current?.(screenRect);
+        }
+        if (backdropRef?.current && !isClosingRef.current) {
+          backdropRef.current.style.opacity = '0.65';
+          backdropRef.current.style.pointerEvents = 'auto';
+        }
+      },
+    });
+
+    return () => {
+      flipTweenRef.current?.kill();
+      progressTweenRef.current?.kill();
+    };
+  }, [session, camera, width, height, shaderMaterial, frameStartGetterRef, backdropRef]);
+
+  // Smoothly flip the 3D card mesh itself (rotation.y: 0 <-> Math.PI)
+  const triggerFlip = useCallback(
+    (nextFlipped) => {
+      if (isClosingRef.current) return;
+      flipTweenRef.current?.kill();
+      flipTweenRef.current = gsap.to(shaderMaterial.uniforms.uFlipAngle, {
+        value: nextFlipped ? Math.PI : 0.0,
+        duration: 0.6,
+        ease: 'power2.inOut',
+      });
+    },
+    [shaderMaterial],
+  );
+
+  // Guard camera-relative transforms strictly to active uProgress > 0.001; reset when inactive or closed
+  useFrame(() => {
+    const mesh = meshRef.current;
+    if (!mesh) return;
+    const p = shaderMaterial.uniforms.uProgress.value;
+
+    if (!session?.exhibit?.id || (isClosingRef.current && p <= 0.001)) {
+      shaderMaterial.uniforms.uProgress.value = 0.0;
+      shaderMaterial.uniforms.uFlipAngle.value = 0.0;
+      mesh.rotation.set(0, 0, 0);
+      mesh.scale.set(1, 1, 1);
+      mesh.visible = false;
+      return;
+    }
+
+    if (p <= 0.001) return;
+
+    mesh.visible = true;
+    const liveStartMat =
+      frameStartGetterRef.current[session.exhibit.id]?.() || session.startMatrix;
+    const { endMatrix } = computeEndTransformAndScreenRect(camera, width, height);
+    shaderMaterial.uniforms.uStartMatrix.value.copy(liveStartMat);
+    shaderMaterial.uniforms.uEndMatrix.value.copy(endMatrix);
+    shaderMaterial.uniforms.uCameraPos.value.copy(camera.position);
+  });
+
+  // Trigger reverse snap-back animation (untwist 0.35s if flipped, then uProgress: 1.0 -> 0.0 in 0.7s)
+  const triggerClose = useCallback(() => {
+    if (isClosingRef.current) return;
+    isClosingRef.current = true;
+
+    const liveStartMat =
+      frameStartGetterRef.current[session.exhibit.id]?.() || session.startMatrix;
+    const { endMatrix } = computeEndTransformAndScreenRect(camera, width, height);
+    const { minDist, maxDist } = computeCamDistRange(
+      liveStartMat,
+      width,
+      height,
+      camera.position,
+    );
+
+    shaderMaterial.uniforms.uStartMatrix.value.copy(liveStartMat);
+    shaderMaterial.uniforms.uEndMatrix.value.copy(endMatrix);
+    shaderMaterial.uniforms.uCameraPos.value.copy(camera.position);
+    shaderMaterial.uniforms.uMinCamDist.value = minDist;
+    shaderMaterial.uniforms.uMaxCamDist.value = maxDist;
+    shaderMaterial.uniforms.uPullDirection.value = -1.0;
+
+    if (backdropRef?.current) {
+      backdropRef.current.style.pointerEvents = 'none';
+    }
+
+    flipTweenRef.current?.kill();
+    progressTweenRef.current?.kill();
+
+    const tl = gsap.timeline({
+      onComplete: () => {
+        if (meshRef.current) {
+          meshRef.current.visible = false;
+          meshRef.current.rotation.set(0, 0, 0);
+          meshRef.current.scale.set(1, 1, 1);
+        }
+        shaderMaterial.uniforms.uProgress.value = 0.0;
+        shaderMaterial.uniforms.uFlipAngle.value = 0.0;
+        gl.setRenderTarget(null);
+        gl.clear(true, true, true);
+        gl.render(scene, camera);
+        if (backdropRef?.current) {
+          backdropRef.current.style.opacity = '0';
+          backdropRef.current.style.pointerEvents = 'none';
+        }
+        onFinishedCloseRef.current?.();
+      },
+    });
+
+    if (Math.abs(shaderMaterial.uniforms.uFlipAngle.value) > 0.02) {
+      tl.to(shaderMaterial.uniforms.uFlipAngle, {
+        value: 0.0,
+        duration: 0.35,
+        ease: 'power2.inOut',
+      });
+    }
+
+    tl.to(shaderMaterial.uniforms.uProgress, {
+      value: 0.0,
+      duration: 0.7,
+      ease: 'power3.inOut',
+      onUpdate: () => {
+        if (backdropRef?.current) {
+          backdropRef.current.style.opacity = String(
+            shaderMaterial.uniforms.uProgress.value * 0.65,
+          );
+          backdropRef.current.style.pointerEvents = 'none';
+        }
+      },
+    });
+
+    progressTweenRef.current = tl;
+  }, [session, camera, gl, scene, width, height, shaderMaterial, frameStartGetterRef, backdropRef]);
+
+  useEffect(() => {
+    registerCloseTrigger(triggerClose);
+    registerFlipTrigger(triggerFlip);
+    return () => {
+      registerCloseTrigger(null);
+      registerFlipTrigger(null);
+    };
+  }, [registerCloseTrigger, triggerClose, registerFlipTrigger, triggerFlip]);
+
+  return (
+    <mesh
+      ref={meshRef}
+      frustumCulled={false}
+      renderOrder={999}
+      material={shaderMaterial}
+    >
+      <planeGeometry args={[width, height, 24, 24]} />
+    </mesh>
+  );
+}
+
+function ExhibitFrame({
+  exhibit,
+  index,
+  activeIndex,
+  isFlipped,
+  isDetached,
+  pulseTimestamp,
+  frameStartGetterRef,
+  onSelect,
+  narrow,
+}) {
+  const { gl } = useThree();
+  const maxAnisotropy = useMemo(() => gl.capabilities.getMaxAnisotropy(), [gl]);
+  const groupRef = useRef(null);
+  const flipGroupRef = useRef(null);
+  const frameMatRef = useRef(null);
+  const frontMatRef = useRef(null);
+  const backMatRef = useRef(null);
+  const frontGeoRef = useRef(null);
+  const backGeoRef = useRef(null);
+  const [hovered, setHovered] = useState(false);
+
   const slot = index % 4;
-  const width = narrow ? 3.5 : 4.6;
-  const height = 3.0;
+  const isActive = hovered || activeIndex === index;
+
+  // Draw crisp 1024x1280 wall card textures synchronously inside useMemo (never null)
+  const frontTexture = useMemo(
+    () => makeExhibitTexture(exhibit, index, maxAnisotropy, true, 1024, 1280),
+    [exhibit, index, maxAnisotropy],
+  );
+  const backTexture = useMemo(
+    () => makeBackProofTexture(exhibit, maxAnisotropy, 1024, 1280),
+    [exhibit, maxAnisotropy],
+  );
+
+  useEffect(
+    () => () => {
+      frontTexture.dispose();
+      backTexture.dispose();
+    },
+    [frontTexture, backTexture],
+  );
+
+  // Force material update whenever map binds or swaps so cards never render solid white
+  useEffect(() => {
+    if (frontMatRef.current) frontMatRef.current.needsUpdate = true;
+    if (backMatRef.current) backMatRef.current.needsUpdate = true;
+  }, [frontTexture, backTexture]);
+
+  const z = -18 - index * CORRIDOR_STEP;
+  const width = narrow ? 2.4 : 2.88;
+  const height = narrow ? 3.0 : 3.6;
+
+  // Recompute bounding spheres on subdivided card planes so R3F raycasting hits reliably
+  useEffect(() => {
+    frontGeoRef.current?.computeBoundingSphere();
+    backGeoRef.current?.computeBoundingSphere();
+  }, [width, height]);
 
   let position = [-6.0, 0.1 + (index % 2) * 0.4, z];
   let rotation = [0, Math.PI / 2, 0];
@@ -153,24 +925,53 @@ function ExhibitFrame({ exhibit, index, activeIndex, isFlipped, onSelect, narrow
     rotation = [-Math.PI / 2, 0, index % 2 ? -0.04 : 0.04];
   }
 
+  useEffect(() => {
+    const mapRef = frameStartGetterRef.current;
+    mapRef[exhibit.id] = () => {
+      groupRef.current?.updateMatrixWorld(true);
+      return groupRef.current?.matrixWorld.clone() || new THREE.Matrix4();
+    };
+    return () => {
+      delete mapRef[exhibit.id];
+    };
+  }, [exhibit.id, frameStartGetterRef]);
+
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
     if (groupRef.current) {
       groupRef.current.position.z = THREE.MathUtils.damp(
         groupRef.current.position.z,
-        z + (hovered ? 0.28 : 0) + Math.sin(state.clock.elapsedTime * 0.75 + index) * 0.03,
+        z + (hovered && !isDetached ? 0.28 : 0) + Math.sin(state.clock.elapsedTime * 0.75 + index) * 0.03,
         6,
         dt,
       );
     }
     if (flipGroupRef.current) {
-      // Smooth Y-axis 3D rotation lerped between 0 and Math.PI
-      flipGroupRef.current.rotation.y = THREE.MathUtils.damp(
-        flipGroupRef.current.rotation.y,
-        isFlipped ? Math.PI : 0,
-        7,
-        dt,
-      );
+      flipGroupRef.current.scale.set(1, 1, 1);
+      if (!isFlipped && Math.abs(flipGroupRef.current.rotation.y) < 0.002) {
+        flipGroupRef.current.rotation.set(0, 0, 0);
+      } else {
+        flipGroupRef.current.rotation.y = THREE.MathUtils.damp(
+          flipGroupRef.current.rotation.y,
+          isFlipped ? Math.PI : 0,
+          7,
+          dt,
+        );
+      }
+    }
+    if (frameMatRef.current) {
+      const pulsing = pulseTimestamp && performance.now() < pulseTimestamp;
+      if (isDetached) {
+        frameMatRef.current.opacity = 0.22;
+        frameMatRef.current.color.set('#a9c8b3');
+      } else if (pulsing) {
+        const remaining = (pulseTimestamp - performance.now()) / 550;
+        frameMatRef.current.opacity = 0.72 + Math.sin(remaining * Math.PI) * 0.28;
+        frameMatRef.current.color.set('#ffe2a8');
+      } else {
+        frameMatRef.current.opacity = isActive || isFlipped ? 1 : 0.72;
+        frameMatRef.current.color.set(isFlipped || isActive ? '#e8c48d' : '#a9c8b3');
+      }
     }
   });
 
@@ -190,26 +991,38 @@ function ExhibitFrame({ exhibit, index, activeIndex, isFlipped, onSelect, narrow
       }}
       onClick={(event) => {
         event.stopPropagation();
-        onSelect(exhibit);
+        groupRef.current?.updateMatrixWorld(true);
+        onSelect(exhibit, index, groupRef.current?.matrixWorld.clone(), width, height);
       }}
     >
       <group ref={flipGroupRef}>
-        {/* Front Face (rotateY = 0) */}
-        <mesh position={[0, 0, 0.02]}>
-          <planeGeometry args={[width, height]} />
-          <meshBasicMaterial map={frontTexture} side={THREE.FrontSide} />
+        <mesh position={[0, 0, 0.02]} visible={!isDetached}>
+          <planeGeometry ref={frontGeoRef} args={[width, height, 24, 24]} />
+          <meshBasicMaterial
+            ref={frontMatRef}
+            key={frontTexture.uuid}
+            map={frontTexture}
+            color="#ffffff"
+            side={THREE.FrontSide}
+          />
         </mesh>
-        {/* Back Face (rotateY = Math.PI) */}
-        <mesh position={[0, 0, -0.02]} rotation={[0, Math.PI, 0]}>
-          <planeGeometry args={[width, height]} />
-          <meshBasicMaterial map={backTexture} side={THREE.FrontSide} />
+        <mesh position={[0, 0, -0.02]} rotation={[0, Math.PI, 0]} visible={!isDetached}>
+          <planeGeometry ref={backGeoRef} args={[width, height, 24, 24]} />
+          <meshBasicMaterial
+            ref={backMatRef}
+            key={backTexture.uuid}
+            map={backTexture}
+            color="#ffffff"
+            side={THREE.FrontSide}
+          />
         </mesh>
         <lineSegments>
           <edgesGeometry args={[new THREE.PlaneGeometry(width + 0.08, height + 0.08)]} />
           <lineBasicMaterial
-            color={isFlipped ? '#d7ad72' : isActive ? '#e8c48d' : '#a9c8b3'}
+            ref={frameMatRef}
+            color="#a9c8b3"
             transparent
-            opacity={isActive || isFlipped ? 1 : 0.72}
+            opacity={0.72}
           />
         </lineSegments>
       </group>
@@ -222,7 +1035,9 @@ function MuseumCameraRig({
   walkRef,
   keysRef,
   mouseRef,
+  liveCameraRef,
   isActiveCanvas,
+  isInspecting,
   reducedMotionRef,
   maxDepth,
   exhibitsLength,
@@ -232,11 +1047,12 @@ function MuseumCameraRig({
   const archMatRef = useRef(null);
 
   useFrame((state, delta) => {
+    if (liveCameraRef) liveCameraRef.current = state.camera;
     const dt = Math.min(Math.max(delta, 0.001), 0.05);
     const keys = keysRef.current;
     const walk = walkRef.current;
 
-    if (isActiveCanvas) {
+    if (isActiveCanvas && !isInspecting) {
       const zSpeed = 34 * dt;
       const xSpeed = 7.5 * dt;
       if (keys.w || keys.arrowup) walk.z = clamp(walk.z + zSpeed, -ENTRANCE_Z - maxDepth, maxDepth);
@@ -245,7 +1061,6 @@ function MuseumCameraRig({
       if (keys.d) walk.x = clamp(walk.x + xSpeed, -3.2, 3.2);
     }
 
-    // Strictly locked at z = +18 until master scroll reaches >= 48% (museumScrollRef === 0)
     const p = clamp(museumScrollRef.current, 0, 1);
     let scrollZ;
     if (p <= PORTAL_PHASE_END) {
@@ -259,7 +1074,7 @@ function MuseumCameraRig({
     const targetZ = clamp(scrollZ - walk.z, -maxDepth, ENTRANCE_Z);
     const portalBlend = clamp(targetZ / ENTRANCE_Z, 0, 1);
 
-    const pointer = mouseRef.current;
+    const pointer = isInspecting ? { x: 0, y: 0 } : mouseRef.current;
     const targetX = walk.x + pointer.x * 0.22 + portalBlend * 1.1;
     const targetY = portalBlend * 0.22 + pointer.y * 0.13;
     const targetYaw = walk.yaw - pointer.x * 0.028 - portalBlend * 0.05;
@@ -267,13 +1082,15 @@ function MuseumCameraRig({
 
     const dampSpeed = reducedMotionRef.current ? 20 : 7;
 
-    state.camera.position.x = THREE.MathUtils.damp(state.camera.position.x, targetX, dampSpeed, dt);
-    state.camera.position.y = THREE.MathUtils.damp(state.camera.position.y, targetY, dampSpeed, dt);
-    state.camera.position.z = THREE.MathUtils.damp(state.camera.position.z, targetZ, dampSpeed, dt);
-    state.camera.rotation.y = THREE.MathUtils.damp(state.camera.rotation.y, targetYaw, dampSpeed, dt);
-    state.camera.rotation.x = THREE.MathUtils.damp(state.camera.rotation.x, targetPitch, dampSpeed, dt);
-    state.camera.fov = THREE.MathUtils.damp(state.camera.fov, narrow ? 70 : 58, 5, dt);
-    state.camera.updateProjectionMatrix();
+    if (!isInspecting) {
+      state.camera.position.x = THREE.MathUtils.damp(state.camera.position.x, targetX, dampSpeed, dt);
+      state.camera.position.y = THREE.MathUtils.damp(state.camera.position.y, targetY, dampSpeed, dt);
+      state.camera.position.z = THREE.MathUtils.damp(state.camera.position.z, targetZ, dampSpeed, dt);
+      state.camera.rotation.y = THREE.MathUtils.damp(state.camera.rotation.y, targetYaw, dampSpeed, dt);
+      state.camera.rotation.x = THREE.MathUtils.damp(state.camera.rotation.x, targetPitch, dampSpeed, dt);
+      state.camera.fov = THREE.MathUtils.damp(state.camera.fov, narrow ? 70 : 58, 5, dt);
+      state.camera.updateProjectionMatrix();
+    }
 
     if (archMatRef.current) {
       archMatRef.current.opacity = 0.42 + Math.sin(state.clock.elapsedTime * 1.1) * 0.05;
@@ -333,6 +1150,7 @@ export default function Stage03Museum({
   reducedMotionRef,
   entrancePromptRef,
   onReleaseEntranceLatch,
+  onInspectModalChange,
   onScrollToStopFraction,
   onAskFollowUp,
   onJumpChat,
@@ -341,12 +1159,22 @@ export default function Stage03Museum({
   const [narrow, setNarrow] = useState(window.innerWidth < 768);
   const [activeStop, setActiveStop] = useState(0);
   const [flippedIds, setFlippedIds] = useState(() => ({}));
-  const [inspectTarget, setInspectTarget] = useState(null);
+  const [peelSession, setPeelSession] = useState(null); // { exhibit, index, startMatrix, cardWidth, cardHeight }
+  const [handOffRect, setHandOffRect] = useState(null); // { left, top, width, height }
+  const [cardFlipped, setCardFlipped] = useState(false);
+  const [closingPending, setClosingPending] = useState(false);
+  const [pulseState, setPulseState] = useState({ id: null, until: 0 });
   const [autoFlight, setAutoFlight] = useState(false);
+  const [warmupDone, setWarmupDone] = useState(false);
 
   const walkRef = useRef({ x: 0, z: 0, yaw: 0, pitch: 0 });
   const keysRef = useRef({});
   const dragRef = useRef({ active: false, lastX: 0, lastY: 0 });
+  const frameStartGetterRef = useRef({});
+  const liveCameraRef = useRef(null);
+  const backdropRef = useRef(null);
+  const closeMeshTriggerRef = useRef(null);
+  const flipMeshTriggerRef = useRef(null);
 
   const telemetryRefs = useRef({
     depthEl: React.createRef(),
@@ -372,6 +1200,82 @@ export default function Stage03Museum({
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
+  const startPeelInspect = useCallback(
+    (exhibit, idx, explicitMatrix, explicitW, explicitH) => {
+      if (!exhibit || peelSession) return;
+      const startMat =
+        explicitMatrix ||
+        frameStartGetterRef.current[exhibit.id]?.() ||
+        new THREE.Matrix4();
+      const cardW = explicitW || (narrow ? 2.4 : 2.88);
+      const cardH = explicitH || (narrow ? 3.0 : 3.6);
+      const cam = liveCameraRef.current;
+      if (cam) cam.updateMatrixWorld(true);
+      const cameraSnapshot = cam
+        ? {
+            position: cam.position.clone(),
+            quaternion: cam.quaternion.clone(),
+            fov: cam.fov,
+            near: cam.near,
+            far: cam.far,
+          }
+        : null;
+      setHandOffRect(null);
+      setCardFlipped(false);
+      setClosingPending(false);
+      setPeelSession({
+        exhibit,
+        index: idx,
+        startMatrix: startMat,
+        cardWidth: cardW,
+        cardHeight: cardH,
+        cameraSnapshot,
+      });
+    },
+    [narrow, peelSession],
+  );
+
+  const handleToggleInspectFlip = useCallback(() => {
+    if (!peelSession || !handOffRect || closingPending) return;
+    setCardFlipped((prev) => {
+      const next = !prev;
+      flipMeshTriggerRef.current?.(next);
+      return next;
+    });
+  }, [peelSession, handOffRect, closingPending]);
+
+  const beginReverseClose = useCallback(() => {
+    if (!peelSession || closingPending) return;
+    setClosingPending(true);
+    setHandOffRect(null);
+    setCardFlipped(false);
+    closeMeshTriggerRef.current?.();
+  }, [closingPending, peelSession]);
+
+  const finalizeClose = useCallback((skipPulse = false) => {
+    setPeelSession((prev) => {
+      if (prev) {
+        setFlippedIds((ids) => ({ ...ids, [prev.exhibit.id]: false }));
+        if (!skipPulse) {
+          setPulseState({ id: prev.exhibit.id, until: performance.now() + 550 });
+        }
+      }
+      return null;
+    });
+    setHandOffRect(null);
+    setCardFlipped(false);
+    setClosingPending(false);
+  }, []);
+
+  useEffect(() => {
+    const isLocked = Boolean(peelSession || closingPending);
+    if (isLocked) {
+      keysRef.current = {};
+      dragRef.current.active = false;
+    }
+    onInspectModalChange?.(isLocked);
+  }, [peelSession, closingPending, onInspectModalChange]);
+
   const stepStop = useCallback(
     (delta) => {
       const next = ((activeStop + delta) % virtualCount + virtualCount) % virtualCount;
@@ -393,9 +1297,10 @@ export default function Stage03Museum({
   useEffect(() => {
     const onKeyDown = (event) => {
       if (event.key === 'Escape') {
-        setInspectTarget(null);
+        beginReverseClose();
         return;
       }
+      if (peelSession || closingPending) return;
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (!isActiveCanvas) return;
@@ -422,11 +1327,12 @@ export default function Stage03Museum({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [isActiveCanvas, stepStop]);
+  }, [beginReverseClose, closingPending, isActiveCanvas, onReleaseEntranceLatch, peelSession, stepStop]);
 
   const currentExhibit = exhibits.length
     ? exhibits[clamp(activeStop, 0, exhibits.length - 1)]
     : null;
+  const currentIndex = exhibits.length ? clamp(activeStop, 0, exhibits.length - 1) : 0;
 
   const toggleFrameFlip = (exhibitId) => {
     if (!exhibitId) return;
@@ -440,10 +1346,11 @@ export default function Stage03Museum({
       aria-labelledby="museumStageTitle"
       className="relative h-full w-full overflow-hidden bg-[#0d1316]"
       onPointerDown={(e) => {
+        if (peelSession || closingPending) return;
         dragRef.current = { active: true, lastX: e.clientX, lastY: e.clientY };
       }}
       onPointerMove={(e) => {
-        if (!dragRef.current.active) return;
+        if (peelSession || closingPending || !dragRef.current.active) return;
         const dx = e.clientX - dragRef.current.lastX;
         const dy = e.clientY - dragRef.current.lastY;
         dragRef.current.lastX = e.clientX;
@@ -458,49 +1365,60 @@ export default function Stage03Museum({
         dragRef.current.active = false;
       }}
     >
-      <Canvas
-        frameloop={isActiveCanvas ? 'always' : 'never'}
-        dpr={[1, 1.5]}
-        camera={{
-          position: [1.1, 0.22, ENTRANCE_Z],
-          fov: 58,
-          near: 0.1,
-          far: tunnelLength + 80,
-        }}
-        gl={{ antialias: true, powerPreference: 'high-performance', alpha: false }}
-      >
-        <color attach="background" args={['#0d1316']} />
-        <fogExp2 attach="fog" args={['#0d1316', 0.015]} />
-        <MuseumCameraRig
-          museumScrollRef={museumScrollRef}
-          walkRef={walkRef}
-          keysRef={keysRef}
-          mouseRef={mouseRef}
-          isActiveCanvas={isActiveCanvas}
-          reducedMotionRef={reducedMotionRef}
-          maxDepth={maxDepth}
-          exhibitsLength={exhibits.length}
-          telemetryRefs={telemetryRefs.current}
-          narrow={narrow}
-        />
-        <lineSegments geometry={tunnelGeometry} position={[0, 0, 0]}>
-          <lineBasicMaterial color="#a9c8b3" transparent opacity={0.3} />
-        </lineSegments>
-        {exhibits.map((exhibit, index) => (
-          <ExhibitFrame
-            key={exhibit.id}
-            exhibit={exhibit}
-            index={index}
-            activeIndex={activeStop}
-            isFlipped={Boolean(flippedIds[exhibit.id])}
-            onSelect={(item) => {
-              setFlippedIds((prev) => ({ ...prev, [item.id]: !prev[item.id] }));
-              setInspectTarget(item);
-            }}
+      <div className="relative h-full w-full pointer-events-auto">
+        <Canvas
+          frameloop={isActiveCanvas || !warmupDone ? 'always' : 'never'}
+          dpr={[1, 2]}
+          camera={{
+            position: [1.1, 0.22, ENTRANCE_Z],
+            fov: 58,
+            near: 0.1,
+            far: tunnelLength + 80,
+          }}
+          gl={{ antialias: true, powerPreference: 'high-performance', alpha: false }}
+        >
+          <color attach="background" args={['#0d1316']} />
+          <fogExp2 attach="fog" args={['#0d1316', 0.015]} />
+          <MuseumWarmupController
+            warmupDone={warmupDone}
+            onWarmupDone={() => setWarmupDone(true)}
+            exhibitsLength={exhibits.length}
+          />
+          <MuseumCameraRig
+            museumScrollRef={museumScrollRef}
+            walkRef={walkRef}
+            keysRef={keysRef}
+            mouseRef={mouseRef}
+            liveCameraRef={liveCameraRef}
+            isActiveCanvas={isActiveCanvas}
+            isInspecting={Boolean(peelSession || closingPending)}
+            reducedMotionRef={reducedMotionRef}
+            maxDepth={maxDepth}
+            exhibitsLength={exhibits.length}
+            telemetryRefs={telemetryRefs.current}
             narrow={narrow}
           />
-        ))}
-      </Canvas>
+          <lineSegments geometry={tunnelGeometry} position={[0, 0, 0]}>
+            <lineBasicMaterial color="#a9c8b3" transparent opacity={0.3} />
+          </lineSegments>
+          {exhibits.map((exhibit, index) => (
+            <ExhibitFrame
+              key={exhibit.id}
+              exhibit={exhibit}
+              index={index}
+              activeIndex={activeStop}
+              isFlipped={Boolean(flippedIds[exhibit.id])}
+              isDetached={peelSession?.exhibit.id === exhibit.id}
+              pulseTimestamp={pulseState.id === exhibit.id ? pulseState.until : 0}
+              frameStartGetterRef={frameStartGetterRef}
+              onSelect={(item, idx, mat, w, h) =>
+                startPeelInspect(item, idx, mat, w, h)
+              }
+              narrow={narrow}
+            />
+          ))}
+        </Canvas>
+      </div>
 
       {/* Museum Header & Action Controls */}
       <div className="pointer-events-none absolute top-24 left-[5vw] right-[5vw] z-20 flex flex-wrap items-start justify-between gap-4">
@@ -580,7 +1498,7 @@ export default function Stage03Museum({
         </span>
       </div>
 
-      {/* Subtle Pulsing Entrance Latch Prompt (visible when latched at z = +18 outside arch) */}
+      {/* Subtle Pulsing Entrance Latch Prompt */}
       <button
         ref={entrancePromptRef}
         type="button"
@@ -646,7 +1564,7 @@ export default function Stage03Museum({
             type="button"
             className="pointer-events-auto museum-btn ghost !min-h-[44px] !px-4"
             onClick={() => {
-              if (currentExhibit) setInspectTarget(currentExhibit);
+              if (currentExhibit) startPeelInspect(currentExhibit, currentIndex);
               else onOpenAddModal();
             }}
           >
@@ -655,23 +1573,117 @@ export default function Stage03Museum({
         </div>
       </div>
 
-      {/* Inspect Artifact Modal powered by 3D CSS FlipInfoCard */}
-      {inspectTarget && (
+      {/* Single unified backdrop driven smoothly by GSAP uProgress (opacity: uProgress * 0.65) */}
+      <div
+        ref={backdropRef}
+        data-morph-overlay
+        style={{
+          opacity: 0,
+          pointerEvents: 'none',
+          display: peelSession ? 'block' : 'none',
+        }}
+        className="fixed inset-0 z-40 bg-black"
+        onMouseDown={() => beginReverseClose()}
+      />
+
+      {/* Transparent z-45 overlay Canvas always mounted & compiled; [!pointer-events:none] ensures corridor raycasts pass through */}
+      <div
+        data-peel-canvas-wrap
+        style={{
+          visibility: peelSession || !warmupDone ? 'visible' : 'hidden',
+        }}
+        className="pointer-events-none fixed inset-0 z-[45] [&_*]:!pointer-events-none"
+      >
+        <Canvas
+          flat
+          frameloop={peelSession || !warmupDone ? 'always' : 'never'}
+          dpr={[1, 2]}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            pointerEvents: 'none',
+          }}
+          camera={{
+            position: [1.1, 0.22, ENTRANCE_Z],
+            fov: 58,
+            near: 0.1,
+            far: tunnelLength + 80,
+          }}
+          gl={{ antialias: true, powerPreference: 'high-performance', alpha: true }}
+        >
+          <OverlayWarmupController active={Boolean(peelSession)} />
+          {peelSession && (
+            <>
+              <OverlayCameraSync cameraSnapshot={peelSession.cameraSnapshot} />
+              <ElasticPeelMesh
+                key={peelSession.exhibit.id}
+                session={peelSession}
+                exhibitIndex={peelSession.index}
+                frameStartGetterRef={frameStartGetterRef}
+                backdropRef={backdropRef}
+                onArrivedAtCamera={(rect) => setHandOffRect(rect)}
+                onFinishedClose={() => finalizeClose(false)}
+                registerCloseTrigger={(fn) => {
+                  closeMeshTriggerRef.current = fn;
+                }}
+                registerFlipTrigger={(fn) => {
+                  flipMeshTriggerRef.current = fn;
+                }}
+              />
+            </>
+          )}
+        </Canvas>
+      </div>
+
+      {/* Pointer-pass-through container locked 1:1 to projected card rect once uProgress >= 0.98 */}
+      {peelSession && handOffRect && (
         <div
-          className="fixed inset-0 z-50 grid place-items-center p-4 bg-black/80 backdrop-blur-md"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setInspectTarget(null);
+          data-peel-handoff
+          aria-label={`Inspecting ${peelSession.exhibit.title}`}
+          className="pointer-events-none"
+          style={{
+            position: 'fixed',
+            left: `${handOffRect.left}px`,
+            top: `${handOffRect.top}px`,
+            width: `${handOffRect.width}px`,
+            height: `${handOffRect.height}px`,
+            zIndex: 50,
           }}
         >
-          <FlipInfoCard
-            exhibit={inspectTarget}
-            initialFlipped={Boolean(flippedIds[inspectTarget.id])}
-            onFlipChange={(next) =>
-              setFlippedIds((prev) => ({ ...prev, [inspectTarget.id]: next }))
-            }
-            onAskFollowUp={onAskFollowUp}
-            onClose={() => setInspectTarget(null)}
-          />
+          {/* Top-right × CLOSE button */}
+          <button
+            type="button"
+            aria-label="Close card"
+            onClick={beginReverseClose}
+            className="pointer-events-auto absolute top-5 right-6 px-3 py-1.5 border border-[#e8e0cd]/35 bg-[#0f1619]/95 text-[#ece8dc] hover:border-[#d7ad72] hover:text-[#d7ad72] font-mono text-[10px] tracking-[0.14em] uppercase cursor-pointer transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#d7ad72]"
+          >
+            × Close
+          </button>
+
+          {/* Clean bottom-docked action bar inside the projected card bounds */}
+          <div className="pointer-events-none absolute bottom-5 left-6 right-6 flex items-center justify-between gap-2">
+            <button
+              type="button"
+              aria-label={cardFlipped ? 'Flip to front' : 'Flip for proof'}
+              onClick={handleToggleInspectFlip}
+              className="pointer-events-auto px-3.5 py-2 border border-[#d7ad72]/70 bg-[#0f1619]/95 text-[#d7ad72] hover:bg-[#d7ad72] hover:text-[#0f1619] font-mono text-[10px] tracking-[0.14em] uppercase cursor-pointer transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#d7ad72]"
+            >
+              {cardFlipped ? 'Flip to Front ↺' : 'Flip for Proof ↻'}
+            </button>
+
+            <button
+              type="button"
+              aria-label="Ask follow-up in AI chat"
+              onClick={() => {
+                const item = peelSession.exhibit;
+                finalizeClose(true);
+                onAskFollowUp?.(item);
+              }}
+              className="pointer-events-auto px-3.5 py-2 border border-[#a9c8b3]/60 bg-[#0f1619]/95 text-[#a9c8b3] hover:bg-[#a9c8b3] hover:text-[#0f1619] font-mono text-[10px] tracking-[0.14em] uppercase cursor-pointer transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#a9c8b3]"
+            >
+              Ask Follow-Up ↗
+            </button>
+          </div>
         </div>
       )}
     </section>

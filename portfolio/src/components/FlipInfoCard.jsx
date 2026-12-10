@@ -1,46 +1,55 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 
 export default function FlipInfoCard({
   exhibit,
-  initialFlipped = false,
+  flipped: controlledFlipped,
   onFlipChange,
   onAskFollowUp,
   onClose,
 }) {
-  const [flipped, setFlipped] = useState(initialFlipped);
-
-  useEffect(() => {
-    setFlipped(initialFlipped);
-  }, [exhibit?.id, initialFlipped]);
+  const [internalFlipped, setInternalFlipped] = useState(false);
+  const isFlipped =
+    typeof controlledFlipped === 'boolean' ? controlledFlipped : internalFlipped;
 
   if (!exhibit) return null;
 
   const isUrl = /^https?:\/\//i.test(exhibit.sourceCitation || '');
   const matchPct = Math.round((exhibit.confidenceScore || 0.94) * 100);
+  const badgeCode = String(exhibit.category || 'SRC 01').replace(/-/g, ' ').toUpperCase();
 
   const toggleFlip = (next) => {
-    setFlipped(next);
+    if (typeof controlledFlipped !== 'boolean') {
+      setInternalFlipped(next);
+    }
     onFlipChange?.(next);
   };
 
   return (
-    <div className="w-full max-w-[660px] [perspective:1200px]">
+    /* Inner 3D Flip Stage completely isolated from the outer GSAP morph wrapper */
+    <div
+      className="w-full h-full [perspective:1400px]"
+      onMouseDown={(e) => e.stopPropagation()}
+    >
       <div
-        className="relative w-full min-h-[430px] [transform-style:preserve-3d] transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
+        data-flip-inner
+        className="relative w-full h-full min-h-[450px] [transform-style:preserve-3d] transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
         style={{
-          transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)',
+          transform: isFlipped ? 'rotateY(180deg)' : 'rotateY(0deg)',
         }}
       >
-        {/* Front Face (rotateY(0deg)) */}
+        {/* Front Face (rotateY(0deg) — Always shown on open) */}
         <article
-          aria-hidden={flipped}
-          className="relative w-full min-h-[430px] [backface-visibility:hidden] border border-[#d7ad72]/65 bg-[#101619] text-[#ece8dc] p-6 md:p-8 shadow-2xl flex flex-col justify-between"
+          data-face="front"
+          aria-hidden={isFlipped}
+          className={`relative w-full min-h-[450px] [backface-visibility:hidden] border border-[#d7ad72]/65 bg-[#101619] text-[#ece8dc] p-6 md:p-8 shadow-2xl flex flex-col justify-between ${
+            isFlipped ? 'pointer-events-none' : 'pointer-events-auto'
+          }`}
         >
           <div>
             <div className="flex items-start justify-between gap-4">
               <div className="flex flex-wrap items-center gap-2.5">
                 <span className="px-2.5 py-1 border border-[#d7ad72] bg-[#d7ad72]/15 font-mono text-[10px] tracking-[0.14em] uppercase text-[#d7ad72]">
-                  EXHIBIT {exhibit.indexLabel}
+                  EXHIBIT {exhibit.indexLabel} // {badgeCode}
                 </span>
                 <span className="px-2.5 py-1 border border-[#a9c8b3]/35 font-mono text-[10px] tracking-[0.12em] uppercase text-[#a9c8b3]">
                   {exhibit.category}
@@ -64,9 +73,9 @@ export default function FlipInfoCard({
 
             <div className="mt-4 p-4 border border-white/15 bg-[#0b1012]">
               <div className="font-mono text-[9px] tracking-[0.16em] uppercase text-[#d7ad72] mb-1.5">
-                Question / Prompt Summary
+                Artifact Question
               </div>
-              <p className="text-sm leading-relaxed text-[#d4d8d2]">
+              <p className="text-sm leading-relaxed text-[#ece8dc]">
                 {exhibit.question || exhibit.summary}
               </p>
             </div>
@@ -82,7 +91,7 @@ export default function FlipInfoCard({
               onClick={() => toggleFlip(true)}
               className="museum-btn cursor-pointer"
             >
-              FLIP FOR SOURCE PROOF ↻
+              FLIP FOR ANSWER &amp; PROOF ↻
             </button>
             {onClose && (
               <button
@@ -96,10 +105,13 @@ export default function FlipInfoCard({
           </div>
         </article>
 
-        {/* Back Face (rotateY(180deg)) */}
+        {/* Back Face (rotateY(180deg) — Manual flip reveals Verified Answer & Source Proof) */}
         <article
-          aria-hidden={!flipped}
-          className="absolute inset-0 w-full min-h-[430px] [backface-visibility:hidden] [transform:rotateY(180deg)] border border-[#a9c8b3]/65 bg-[#e8e4d8] text-[#182024] p-6 md:p-8 shadow-2xl flex flex-col justify-between"
+          data-face="back"
+          aria-hidden={!isFlipped}
+          className={`absolute inset-0 w-full min-h-[450px] [backface-visibility:hidden] [transform:rotateY(180deg)] border border-[#a9c8b3]/65 bg-[#e8e4d8] text-[#182024] p-6 md:p-8 shadow-2xl flex flex-col justify-between ${
+            isFlipped ? 'pointer-events-auto' : 'pointer-events-none'
+          }`}
         >
           <div className="min-h-0 flex flex-col flex-1">
             <div className="flex items-start justify-between gap-4">
@@ -124,6 +136,9 @@ export default function FlipInfoCard({
             </div>
 
             <div className="mt-4 flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 bg-[#f7f5ef] border border-[#182024]/15 font-mono text-xs leading-relaxed text-[#242b2a] whitespace-pre-wrap">
+              <div className="font-mono text-[9px] tracking-[0.16em] uppercase text-[#8e6e47] mb-2">
+                Verified Answer &amp; Source Proof
+              </div>
               {exhibit.answer}
             </div>
 

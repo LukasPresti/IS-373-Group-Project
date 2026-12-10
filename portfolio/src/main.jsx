@@ -114,13 +114,15 @@ function App() {
   const lenisRef = useRef(null);
 
   const masterTrackRef = useRef(null);
+  const stage1LayerRef = useRef(null);
   const stage2LayerRef = useRef(null);
   const stage3LayerRef = useRef(null);
   const activeStageRef = useRef(null);
   const entrancePromptRef = useRef(null);
   const railRefs = useRef([]);
 
-  // Momentum-absorbing Stage 03 entrance latch refs
+  // Momentum-absorbing Stage 03 entrance latch & modal scroll-lock refs
+  const modalOpenRef = useRef(false);
   const museumEntranceLockedRef = useRef(false);
   const latchArmedRef = useRef(true);
   const lockEnteredAtRef = useRef(0);
@@ -211,6 +213,15 @@ function App() {
     },
     [scrollToTrackProgress, updateEntrancePrompt],
   );
+
+  const handleInspectModalChange = useCallback((isOpen) => {
+    modalOpenRef.current = Boolean(isOpen);
+    if (isOpen) {
+      lenisRef.current?.stop();
+    } else {
+      lenisRef.current?.start();
+    }
+  }, []);
 
   const scrollToMuseumFraction = useCallback(
     (fraction) => {
@@ -316,6 +327,12 @@ function App() {
     };
 
     const handleGateGesture = (dy, event) => {
+      if (modalOpenRef.current) {
+        if (event.target?.closest?.('[data-flip-inner] .overflow-y-auto')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       if (!museumEntranceLockedRef.current) return;
       const entranceY = getEntranceScrollY();
       if (dy < -1.5) {
@@ -383,15 +400,22 @@ function App() {
       }
 
       if (stage2LayerRef.current) {
-        stage2LayerRef.current.style.transform = `translate3d(0, ${stage2Y}%, 0)`;
+        stage2LayerRef.current.style.transform = `translate3d(0, ${stage2Y}%, 0) translateZ(0)`;
+        stage2LayerRef.current.style.visibility = p >= 0.48 ? 'hidden' : 'visible';
         stage2LayerRef.current.style.pointerEvents =
           p >= 0.14 && p <= 0.46 ? 'auto' : 'none';
       }
 
-      // 2) Stage 03 Museum Visibility & Strictly Locked Camera until 48%
-      const showMuseum = p >= 0.32;
+      // 2) Keep Stage 03 ALWAYS mounted & visible behind Stage 01/02 from initial load;
+      //    once Stage 02 completely covers the viewport (p >= 0.24), step Stage 01 aside
+      //    so Stage 03 is already exposed underneath when Stage 02 slides up at 0.34.
+      if (stage1LayerRef.current) {
+        const stage1Covered = p >= 0.24;
+        stage1LayerRef.current.style.opacity = stage1Covered ? '0' : '1';
+        stage1LayerRef.current.style.visibility = stage1Covered ? 'hidden' : 'visible';
+        stage1LayerRef.current.style.pointerEvents = p < 0.14 ? 'auto' : 'none';
+      }
       if (stage3LayerRef.current) {
-        stage3LayerRef.current.style.visibility = showMuseum ? 'visible' : 'hidden';
         stage3LayerRef.current.style.pointerEvents = p >= 0.46 ? 'auto' : 'none';
       }
 
@@ -530,20 +554,11 @@ function App() {
         {/* Single Master Scrollytelling Track (650vh) */}
         <div ref={masterTrackRef} className="relative h-[650vh] bg-[#0d1316]">
           <div className="sticky top-0 h-screen w-full overflow-hidden">
-            {/* Layer 1 (z-10): Stage 01 Hero — stays 100% visible behind Stage 02 wipe (no black screen) */}
-            <div className="absolute inset-0 z-10">
-              <Stage01Hero
-                isActiveCanvas={activeCanvasStage === 'home'}
-                mouseRef={mouseRef}
-                onJump={jumpToStage}
-              />
-            </div>
-
-            {/* Layer 2 (z-20): Stage 03 3D Museum — framed at z = +18 arch entrance until >= 48% */}
+            {/* Layer 1 (z-0): Stage 03 3D Museum — ALWAYS mounted & visible in DOM for instant GPU warm-up */}
             <div
               ref={stage3LayerRef}
-              className="absolute inset-0 z-20"
-              style={{ visibility: 'hidden', pointerEvents: 'none' }}
+              className="absolute inset-0 z-0"
+              style={{ pointerEvents: 'none' }}
             >
               <Stage03Museum
                 exhibits={corridorExhibits}
@@ -553,6 +568,7 @@ function App() {
                 reducedMotionRef={reducedMotionRef}
                 entrancePromptRef={entrancePromptRef}
                 onReleaseEntranceLatch={releaseEntranceLatch}
+                onInspectModalChange={handleInspectModalChange}
                 onScrollToStopFraction={scrollToMuseumFraction}
                 onAskFollowUp={handleAskFollowUp}
                 onJumpChat={() => jumpToStage('chat')}
@@ -560,11 +576,29 @@ function App() {
               />
             </div>
 
-            {/* Layer 3 (z-30): Stage 02 AI Research Chat Curtain */}
+            {/* Layer 2 (z-10): Stage 01 Hero — visible behind Stage 02 wipe (0%-18%), stepped aside at p >= 0.24 */}
+            <div
+              ref={stage1LayerRef}
+              className="absolute inset-0 z-10"
+              style={{ opacity: 1, pointerEvents: 'auto' }}
+            >
+              <Stage01Hero
+                isActiveCanvas={activeCanvasStage === 'home'}
+                mouseRef={mouseRef}
+                onJump={jumpToStage}
+              />
+            </div>
+
+            {/* Layer 3 (z-30): Stage 02 AI Research Chat Curtain — GPU-composited slide */}
             <div
               ref={stage2LayerRef}
               className="absolute inset-0 z-30 will-change-transform"
-              style={{ transform: 'translate3d(0, 100%, 0)', pointerEvents: 'none' }}
+              style={{
+                willChange: 'transform',
+                transform: 'translate3d(0, 100%, 0) translateZ(0)',
+                backfaceVisibility: 'hidden',
+                pointerEvents: 'none',
+              }}
             >
               <Stage02AIChat
                 chunksCount={collection.chunks.length}

@@ -84,6 +84,7 @@ export default function Stage01Hero({ isActiveCanvas, mouseRef, onJump }) {
           <Canvas
             frameloop={isActiveCanvas ? 'always' : 'never'}
             dpr={[1, 1.5]}
+            style={{ pointerEvents: 'none' }}
             camera={{ position: [1.15, 0.25, 18], fov: 58, near: 0.1, far: 140 }}
             gl={{ antialias: true, powerPreference: 'high-performance', alpha: false }}
           >

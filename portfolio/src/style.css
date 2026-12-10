@@ -148,12 +148,10 @@ textarea:focus-visible {
 
 @keyframes entrancePromptPulse {
   0%, 100% {
-    opacity: 0.92;
-    transform: translate(-50%, 0);
+    opacity: 0.94;
   }
   50% {
-    opacity: 0.52;
-    transform: translate(-50%, 4px);
+    opacity: 0.48;
   }
 }
 
