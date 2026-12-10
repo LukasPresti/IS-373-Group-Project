@@ -8,6 +8,7 @@ import { EMBEDDING_DIMS, EMBEDDING_MODEL } from './db/embedder.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PGVECTOR_README_PATH = path.resolve(__dirname, '../data/sources/pgvector-readme.md');
+const INGEST_MANIFEST_PATH = path.resolve(__dirname, '../data/ingest-manifest.json');
 const MUSEUM_HTML_PATH = path.resolve(__dirname, './museum.html');
 const PORTFOLIO_DIST_PATH = path.resolve(__dirname, '../public/portfolio');
 
@@ -23,6 +24,23 @@ export async function ensureSeeded(storage) {
       sourceCheckedOn: '2026-12-08', submittedBy: 'tairij', markdownText: md,
     });
     await storage.approveSourceWithEditorialGate(result.sourceId, { reviewerHandle: 'megan' });
+  }
+
+  try {
+    const rawManifest = await fs.readFile(INGEST_MANIFEST_PATH, 'utf8');
+    const manifest = JSON.parse(rawManifest);
+    for (const item of manifest) {
+      const code = String(item.sourceCode || '').trim();
+      if (!code) continue;
+      const found = await storage.query(`SELECT id FROM sources WHERE source_code = $1`, [code]);
+      if (found.rows.length > 0) continue;
+      const res = await storage.ingestDocument(item);
+      await storage.approveSourceWithEditorialGate(res.sourceId, { reviewerHandle: 'megan' });
+    }
+  } catch (err) {
+    if (err.code !== 'ENOENT') {
+      console.warn('Warning: failed to seed ingest-manifest entries:', err.message);
+    }
   }
 }
 

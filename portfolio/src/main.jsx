@@ -25,6 +25,37 @@ const STAGE_PROGRESS_TARGETS = {
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
+function pickBalancedExhibits(exhibits, limit = 16) {
+  if (!Array.isArray(exhibits) || exhibits.length === 0) return [];
+  const locals = [];
+  const groups = new Map();
+  for (const item of exhibits) {
+    if (item.origin === 'local') {
+      locals.push(item);
+      continue;
+    }
+    const key = item.category || 'SRC';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
+  const picked = [...locals];
+  const queues = [...groups.values()];
+  let depth = 0;
+  while (picked.length < limit) {
+    let added = false;
+    for (const q of queues) {
+      if (depth < q.length) {
+        picked.push(q[depth]);
+        added = true;
+        if (picked.length >= limit) break;
+      }
+    }
+    if (!added) break;
+    depth += 1;
+  }
+  return picked.slice(0, limit);
+}
+
 function EditorAccessDrawer({
   open,
   close,
@@ -538,7 +569,7 @@ function App() {
     };
   }, []);
 
-  const corridorExhibits = collection.exhibits.slice(0, 14);
+  const corridorExhibits = pickBalancedExhibits(collection.exhibits, 16);
 
   return (
     <div className="min-h-screen bg-[#0d1316] text-[#ece8dc]">
