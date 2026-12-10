@@ -1,8 +1,8 @@
-# Immersive Corridor Portfolio
+# RAG Knowledge Museum
 
-A standalone React + Vite + Tailwind CSS + Three.js portfolio experience for the IS-373 knowledge museum. The existing museum remains available at `/`; the corridor portfolio is served at `/portfolio/` after a build.
+The React/Vite Three.js experience is available at `/portfolio/`. The page starts with a RAG-style search interface and transitions into a scroll-driven, four-surface wireframe archive. Approved source passages are loaded from the existing `/api/chunks` service and mapped to searchable entries. New Q&A entries are validated and saved in browser `localStorage` so they persist on that device and immediately appear in search and the 3D archive. The storage adapter is isolated in `src/knowledgeBase.js` for future replacement by a hosted database.
 
-## Run the corridor in development
+## Development
 
 ```bash
 cd portfolio
@@ -10,9 +10,9 @@ npm install
 npm run dev
 ```
 
-Open the Vite URL (normally `http://localhost:5173/portfolio/`). The app uses sample project content from `src/projects.js` so the corridor works independently of the knowledge API.
+Open the Vite URL, normally `http://localhost:5173/portfolio/`.
 
-## Build and serve through the existing Node app
+## Build and serve with the existing Node application
 
 ```bash
 cd portfolio
@@ -22,12 +22,16 @@ cd ..
 npm start
 ```
 
-Then visit `http://localhost:8000/portfolio/`. Vite emits the optimized build to `public/portfolio`; the existing server safely serves that directory without changing the existing museum or API routes.
+Open `http://localhost:8000/portfolio/`. The existing museum at `/` and its API remain available. Portfolio static output is written to `public/portfolio` and served by the current Node server.
 
-## Interaction
+## Data notes
 
-- Scroll / touch to travel forward or backward through the corridor.
-- Click the depth markers to jump to a project's position.
-- Select any project frame to pause the camera and open its details; press `Esc` or use the close control to resume.
-- Use `[ 2D INDEX VIEW ]` for a screen-reader and low-power friendly project list.
-- Arrow keys move the page through the corridor; project cards in the index are keyboard-operable buttons.
+The initial archive imports approved passages from `/api/chunks`; it does not invent example portfolio records. Local additions contain a question, answer, category, source reference, confidence metadata, and creation time. They are browser-local prototype records; they do not upload documents or sync between browsers/users. Use a protected backend/vector database adapter before treating entries as shared or authoritative.
+
+## Interactions
+
+- Search by question, answer, category, or source reference; retrieved results show a match score and source citation.
+- Use **＋ ADD TO DATABASE** to create a persistent local Q&A entry.
+- Scroll the gallery to fly forward through entries mounted on the left/right walls, ceiling, and floor.
+- Click an exhibit to inspect the full answer and source; **Ask follow-up in RAG** returns to the search hero with a prefilled prompt.
+- The depth rail jumps to entries. **2D ARCHIVE INDEX** provides a searchable, keyboard-operable alternative.
