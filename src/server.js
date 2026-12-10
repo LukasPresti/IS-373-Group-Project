@@ -92,12 +92,20 @@ export function createAppServer({ storage, editorialApiKey = process.env.EDITORI
   return http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-      if (await servePortfolio(req, res, url.pathname)) return;
-      if (req.method === 'GET' && url.pathname === '/') {
+      if (req.method === 'GET' && url.pathname === '/group') {
+        res.writeHead(308, { Location: '/group/' });
+        res.end();
+        return;
+      }
+      const pathname = url.pathname.startsWith('/group/')
+        ? url.pathname.slice('/group'.length)
+        : url.pathname;
+      if (await servePortfolio(req, res, pathname)) return;
+      if (req.method === 'GET' && pathname === '/') {
         const html = await fs.readFile(MUSEUM_HTML_PATH, 'utf8');
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(html); return;
       }
-      if (req.method === 'GET' && (url.pathname === '/api/version' || url.pathname === '/api/health')) {
+      if (req.method === 'GET' && (pathname === '/api/version' || pathname === '/api/health')) {
         sendJson(res, 200, {
           name: 'is373-group-content-system', version: RELEASE_VERSION, stage: 'Checked Release',
           backend: storage.backendLabel, embeddingModel: EMBEDDING_MODEL, embeddingDims: EMBEDDING_DIMS,
@@ -109,29 +117,29 @@ export function createAppServer({ storage, editorialApiKey = process.env.EDITORI
           },
         }); return;
       }
-      if (req.method === 'GET' && url.pathname === '/api/audit') { sendJson(res, 200, await storage.runProvenanceAudit()); return; }
-      if (req.method === 'GET' && url.pathname === '/api/chunks') {
+      if (req.method === 'GET' && pathname === '/api/audit') { sendJson(res, 200, await storage.runProvenanceAudit()); return; }
+      if (req.method === 'GET' && pathname === '/api/chunks') {
         const editorAccess = hasEditorialPermission(req, editorialApiKey);
         const chunks = await storage.listChunksWithSources({ includeUnapproved: editorAccess });
         sendJson(res, 200, { version: RELEASE_VERSION, editorAccess, chunks }); return;
       }
-      const chunkMatch = req.method === 'GET' && url.pathname.match(/^\/api\/chunks\/(\d+)$/);
+      const chunkMatch = req.method === 'GET' && pathname.match(/^\/api\/chunks\/(\d+)$/);
       if (chunkMatch) {
         const chunk = await storage.getChunkProvenanceById(Number(chunkMatch[1]), { includeUnapproved: hasEditorialPermission(req, editorialApiKey) });
         if (!chunk) { sendJson(res, 404, { error: 'Chunk not found or not yet approved for public viewing.' }); return; }
         sendJson(res, 200, { version: RELEASE_VERSION, chunk }); return;
       }
-      if (req.method === 'POST' && url.pathname === '/api/search') {
+      if (req.method === 'POST' && pathname === '/api/search') {
         const { query, mode = 'both' } = await readJsonBody(req); const result = { version: RELEASE_VERSION };
         if (mode === 'vector' || mode === 'both') result.vector = await storage.searchVectorApproved(query, { topK: 3 });
         if (mode === 'keyword' || mode === 'both') result.keyword = await storage.searchKeywordApproved(query, { topK: 3 });
         sendJson(res, 200, result); return;
       }
-      if (req.method === 'POST' && url.pathname === '/api/ingest') {
+      if (req.method === 'POST' && pathname === '/api/ingest') {
         if (!hasEditorialPermission(req, editorialApiKey)) { sendJson(res, 403, { error: 'Permission denied: valid X-Editorial-Key header is required to ingest sources. Public visitors have read-only access to approved items.' }); return; }
         sendJson(res, 201, await storage.ingestDocument(await readJsonBody(req))); return;
       }
-      if (req.method === 'POST' && url.pathname === '/api/review') {
+      if (req.method === 'POST' && pathname === '/api/review') {
         if (!hasEditorialPermission(req, editorialApiKey)) { sendJson(res, 403, { error: 'Permission denied: valid X-Editorial-Key header is required for editorial review transitions.' }); return; }
         const { chunkId, status, reviewerHandle } = await readJsonBody(req);
         sendJson(res, 200, { updated: await storage.setChunkReviewStatus(Number(chunkId), status, reviewerHandle) }); return;

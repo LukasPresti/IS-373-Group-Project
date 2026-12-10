@@ -3,6 +3,10 @@ export const MIN_VIRTUAL_STOPS = 10;
 export const MIN_FLIGHT_DEPTH = 120;
 export const STOP_SPACING = 16;
 const LOCAL_STORAGE_KEY = 'archive-custom-qa-v1';
+const API_BASE =
+  typeof window !== 'undefined' && window.location.pathname.startsWith('/group')
+    ? '/group'
+    : '';
 
 export function normalizeChunkToExhibit(chunk, index) {
   const source = chunk.source_code || 'SOURCE';
@@ -61,7 +65,7 @@ export function buildApiHeaders(apiKey) {
 export async function fetchCollection(apiKey = '') {
   const custom = loadLocalQA();
   try {
-    const response = await fetch('/api/chunks', { headers: buildApiHeaders(apiKey) });
+    const response = await fetch(`${API_BASE}/api/chunks`, { headers: buildApiHeaders(apiKey) });
     if (!response.ok) {
       return { version: '0.3.0', editorAccess: false, chunks: [], exhibits: custom };
     }
@@ -84,7 +88,7 @@ export async function fetchCollection(apiKey = '') {
 }
 
 export async function fetchChunkDetail(chunkId, apiKey = '') {
-  const response = await fetch(`/api/chunks/${Number(chunkId)}`, {
+  const response = await fetch(`${API_BASE}/api/chunks/${Number(chunkId)}`, {
     headers: buildApiHeaders(apiKey),
   });
   if (!response.ok) return null;
@@ -126,7 +130,7 @@ export async function queryAIChat(query, mode = 'vector', localEntries = []) {
 
   let backendData = null;
   try {
-    const response = await fetch('/api/search', {
+    const response = await fetch(`${API_BASE}/api/search`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query: q, mode }),
@@ -161,7 +165,7 @@ export async function queryAIChat(query, mode = 'vector', localEntries = []) {
 }
 
 export async function reviewChunkStatus(chunkId, status, reviewerHandle, apiKey = '') {
-  const response = await fetch('/api/review', {
+  const response = await fetch(`${API_BASE}/api/review`, {
     method: 'POST',
     headers: buildApiHeaders(apiKey),
     body: JSON.stringify({ chunkId: Number(chunkId), status, reviewerHandle }),
